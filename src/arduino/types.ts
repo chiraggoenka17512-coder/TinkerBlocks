@@ -41,19 +41,64 @@ export const BOARD_PROFILES: Record<BoardId, BoardProfile> = {
 };
 
 export type CompareOperator = 'LT' | 'LTE' | 'GT' | 'GTE' | 'EQ' | 'NEQ';
+export type MathOperator = 'ADD' | 'SUB' | 'MUL' | 'DIV';
+export type LogicOperator = 'AND' | 'OR';
+export type AnalogPinName = 'A0' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5';
 
 export type NumericExpr =
   | { kind: 'number'; value: number }
-  | { kind: 'ultrasonic'; trigPin: number; echoPin: number };
+  | { kind: 'ultrasonic'; trigPin: number; echoPin: number }
+  | { kind: 'analog_read'; pin: AnalogPinName }
+  | {
+      kind: 'map_range';
+      value: NumericExpr;
+      fromLow: number;
+      fromHigh: number;
+      toLow: number;
+      toHigh: number;
+    }
+  | { kind: 'math_op'; left: NumericExpr; op: MathOperator; right: NumericExpr }
+  | { kind: 'random'; min: NumericExpr; max: NumericExpr }
+  | { kind: 'var_get'; name: string };
 
 export type BooleanExpr =
   | { kind: 'compare'; left: NumericExpr; op: CompareOperator; right: NumericExpr }
+  | { kind: 'logic_op'; left: BooleanExpr; op: LogicOperator; right: BooleanExpr }
+  | { kind: 'logic_not'; operand: BooleanExpr }
+  | { kind: 'button_pressed'; pin: number }
   | { kind: 'boolean'; value: boolean };
 
 export type StatementNode =
   | { kind: 'led_digital'; pin: number; state: 'HIGH' | 'LOW'; blockId?: string }
   | { kind: 'pwm_write'; pin: number; value: NumericExpr; blockId?: string }
   | { kind: 'servo_move'; pin: number; angle: NumericExpr; blockId?: string }
+  | {
+      kind: 'rgb_led';
+      rPin: number;
+      gPin: number;
+      bPin: number;
+      colorHex: string;
+      blockId?: string;
+    }
+  | {
+      kind: 'dc_motor';
+      dirPin: number;
+      pwmPin: number;
+      direction: 'FORWARD' | 'BACKWARD';
+      speed: NumericExpr;
+      blockId?: string;
+    }
+  | {
+      kind: 'buzzer_tone';
+      pin: number;
+      frequency: NumericExpr;
+      durationSec: NumericExpr | null; // null = continuous tone until noTone
+      blockId?: string;
+    }
+  | { kind: 'buzzer_stop'; pin: number; blockId?: string }
+  | { kind: 'var_set'; name: string; value: NumericExpr; blockId?: string }
+  | { kind: 'var_change'; name: string; delta: NumericExpr; blockId?: string }
+  | { kind: 'serial_print'; label: string; value: NumericExpr; blockId?: string }
   | { kind: 'wait_sec'; seconds: NumericExpr; blockId?: string }
   | { kind: 'repeat'; times: NumericExpr; body: StatementNode[]; blockId?: string }
   | {
@@ -70,12 +115,19 @@ export interface ProgramAst {
   digitalOutputPins: number[];
   pwmPins: number[];
   servoPins: number[];
+  buzzerPins: number[];
+  buttonPins: number[];
+  analogPins: AnalogPinName[];
+  rgbConfigs: Array<{ rPin: number; gPin: number; bPin: number }>;
+  motorConfigs: Array<{ dirPin: number; pwmPin: number }>;
   ultrasonicPairs: Array<{ trigPin: number; echoPin: number }>;
+  variables: string[];
+  usesSerial: boolean;
 }
 
 export interface PinSimulationState {
-  mode: 'idle' | 'digital' | 'pwm' | 'servo';
-  value: number; // 0 or 1 for digital, 0-255 for pwm, 0-180 for servo
+  mode: 'idle' | 'digital' | 'pwm' | 'servo' | 'buzzer' | 'input';
+  value: number;
 }
 
 export interface SavedProject {
@@ -83,6 +135,7 @@ export interface SavedProject {
   name: string;
   boardId: BoardId;
   workspaceState: Record<string, unknown>;
+  createdAt?: number;
   updatedAt: number;
   source: 'cloud' | 'local';
 }

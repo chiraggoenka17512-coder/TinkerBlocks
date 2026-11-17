@@ -18,12 +18,8 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
-    }
-
-    function isVerifiedOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
     }
 
     function isValidUserAccount(data) {
@@ -38,38 +34,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidWorkspaceState(state) {
+    function isValidWorkspaceJson(state) {
       return state is map
         && state.keys().hasOnly(['blocks', 'variables'])
         && state.size() <= 2;
     }
 
-    function isValidArduinoProject(data) {
-      return data.keys().hasAll(['id', 'ownerUid', 'name', 'boardId', 'workspaceState', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'boardId', 'workspaceState', 'createdAt', 'updatedAt'])
-        && isValidId(data.id)
-        && isValidId(data.ownerUid)
-        && data.ownerUid == request.auth.uid
+    function isValidArduinoProject(data, userId) {
+      return data.keys().hasAll(['name', 'boardId', 'workspaceJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'boardId', 'workspaceJson', 'createdAt', 'updatedAt'])
+        && (!('id' in data) || isValidId(data.id))
+        && (!('ownerUid' in data) || data.ownerUid == userId)
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 80
         && data.boardId in ['uno-hc05', 'nano', 'esp32-ble']
-        && isValidWorkspaceState(data.workspaceState)
+        && isValidWorkspaceJson(data.workspaceJson)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId)
-        && isVerifiedOwner(userId)
+        && isOwner(userId)
         && isValidUserAccount(incoming())
         && incoming().uid == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && isVerifiedOwner(userId)
+        && isOwner(userId)
         && isValidUserAccount(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -78,36 +73,22 @@ service cloud.firestore {
       allow delete: if false;
 
       match /projects/{projectId} {
-        allow get: if isValidId(userId)
-          && isValidId(projectId)
-          && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId));
-        allow list: if isValidId(userId)
-          && isVerifiedOwner(userId)
-          && resource.data.ownerUid == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(projectId)
-          && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidArduinoProject(incoming())
-          && incoming().id == projectId
-          && incoming().ownerUid == userId
+          && isOwner(userId)
+          && isValidArduinoProject(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId)
           && isValidId(projectId)
-          && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && isValidArduinoProject(incoming())
-          && incoming().id == existing().id
-          && incoming().ownerUid == existing().ownerUid
+          && isOwner(userId)
+          && isValidArduinoProject(incoming(), userId)
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'boardId', 'workspaceState', 'updatedAt']);
-        allow delete: if isValidId(userId)
-          && isValidId(projectId)
-          && isVerifiedOwner(userId)
-          && exists(/databases/$(database)/documents/users/$(userId));
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'boardId', 'workspaceJson', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
       }
     }
   }

@@ -61,7 +61,7 @@
           "description": "Selected target microcontroller board.",
           "enum": ["uno-hc05", "nano", "esp32-ble"]
         },
-        "workspaceState": {
+        "workspaceJson": {
           "type": "object",
           "description": "Native Firestore Map representing the serialized Blockly workspace state."
         },
@@ -76,13 +76,13 @@
           "description": "Server timestamp when the project was last saved."
         }
       },
-      "required": ["id", "ownerUid", "name", "boardId", "workspaceState", "createdAt", "updatedAt"]
+      "required": ["name", "boardId", "workspaceJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Private student profile record used as the Master Gate parent document for cloud projects."
+      "description": "Private student profile record."
     },
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/ArduinoProject" },

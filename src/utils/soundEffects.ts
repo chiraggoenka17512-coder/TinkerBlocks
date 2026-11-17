@@ -1,6 +1,8 @@
 class SoundEffectsManager {
   private ctx: AudioContext | null = null;
   private enabled: boolean = true;
+  private continuousOsc: OscillatorNode | null = null;
+  private continuousGain: GainNode | null = null;
 
   constructor() {
     try {
@@ -19,6 +21,9 @@ class SoundEffectsManager {
 
   public setEnabled(next: boolean): void {
     this.enabled = next;
+    if (!next) {
+      this.stopContinuousTone();
+    }
     try {
       localStorage.setItem('tinkerblocks_sound_enabled', String(next));
     } catch {
@@ -118,6 +123,83 @@ class SoundEffectsManager {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.095);
+  }
+
+  /** Timed piezo buzzer tone for Virtual Circuit simulation */
+  public playBuzzerTone(frequencyHz: number, durationSec: number): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const safeFreq = Math.max(80, Math.min(4000, frequencyHz || 440));
+    const safeDur = Math.max(0.05, Math.min(2.5, durationSec || 0.25));
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(safeFreq, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(3500, safeFreq * 3), now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.015);
+    gain.gain.setValueAtTime(0.05, now + safeDur - 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + safeDur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + safeDur + 0.01);
+  }
+
+  /** Continuous piezo buzzer tone until stopContinuousTone() is called */
+  public startContinuousTone(frequencyHz: number): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const safeFreq = Math.max(80, Math.min(4000, frequencyHz || 440));
+
+    if (this.continuousOsc) {
+      this.continuousOsc.frequency.setTargetAtTime(safeFreq, ctx.currentTime, 0.015);
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(safeFreq, ctx.currentTime);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, ctx.currentTime);
+
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.045, ctx.currentTime + 0.02);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+
+    this.continuousOsc = osc;
+    this.continuousGain = gain;
+  }
+
+  public stopContinuousTone(): void {
+    if (this.continuousOsc && this.ctx) {
+      try {
+        const now = this.ctx.currentTime;
+        this.continuousGain?.gain.setTargetAtTime(0.0001, now, 0.015);
+        this.continuousOsc.stop(now + 0.04);
+      } catch {
+        // Ignore already stopped
+      }
+    }
+    this.continuousOsc = null;
+    this.continuousGain = null;
   }
 }
 

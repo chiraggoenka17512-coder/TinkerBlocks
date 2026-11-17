@@ -19,7 +19,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-  where,
+  writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import type { BoardId, SavedProject } from './arduino/types';
@@ -114,7 +114,7 @@ function sanitizeId(rawId: string): string {
   return cleaned || `proj_${Date.now()}`;
 }
 
-function sanitizeWorkspaceState(state: Record<string, unknown>): Record<string, unknown> {
+function sanitizeWorkspaceJson(state: Record<string, unknown>): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   const cloned = JSON.parse(JSON.stringify(state ?? {})) as Record<string, unknown>;
   if (cloned.blocks !== undefined) {
@@ -157,14 +157,14 @@ export async function saveCloudProject(
     id?: string;
     name: string;
     boardId: BoardId;
-    workspaceState: Record<string, unknown>;
+    workspaceJson: Record<string, unknown>;
   },
 ): Promise<string> {
-  await ensureUserAccount(user);
-
-  const projectId = sanitizeId(input.id ?? `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const projectId = sanitizeId(
+    input.id ?? `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+  );
   const projectName = (input.name.trim() || 'Untitled Sketch').slice(0, 80);
-  const cleanWorkspace = sanitizeWorkspaceState(input.workspaceState);
+  const cleanWorkspace = sanitizeWorkspaceJson(input.workspaceJson);
   const path = `users/${user.uid}/projects/${projectId}`;
   const projectRef = doc(db, 'users', user.uid, 'projects', projectId);
 
@@ -174,7 +174,7 @@ export async function saveCloudProject(
       await updateDoc(projectRef, {
         name: projectName,
         boardId: input.boardId,
-        workspaceState: cleanWorkspace,
+        workspaceJson: cleanWorkspace,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -183,7 +183,7 @@ export async function saveCloudProject(
         ownerUid: user.uid,
         name: projectName,
         boardId: input.boardId,
-        workspaceState: cleanWorkspace,
+        workspaceJson: cleanWorkspace,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -192,6 +192,36 @@ export async function saveCloudProject(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function renameCloudProject(
+  user: User,
+  projectId: string,
+  newName: string,
+): Promise<void> {
+  const safeId = sanitizeId(projectId);
+  const cleanName = (newName.trim() || 'Untitled Sketch').slice(0, 80);
+  const path = `users/${user.uid}/projects/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'users', user.uid, 'projects', safeId), {
+      name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function duplicateCloudProject(
+  user: User,
+  source: SavedProject,
+): Promise<string> {
+  const copyName = `Copy of ${source.name}`.slice(0, 80);
+  return saveCloudProject(user, {
+    name: copyName,
+    boardId: source.boardId,
+    workspaceJson: source.workspaceState,
+  });
 }
 
 export async function deleteCloudProject(user: User, projectId: string): Promise<void> {
@@ -204,16 +234,31 @@ export async function deleteCloudProject(user: User, projectId: string): Promise
   }
 }
 
+export async function bulkDeleteCloudProjects(
+  user: User,
+  projectIds: string[],
+): Promise<void> {
+  if (projectIds.length === 0) return;
+  const path = `users/${user.uid}/projects`;
+  try {
+    const batch = writeBatch(db);
+    for (const id of projectIds) {
+      const safeId = sanitizeId(id);
+      batch.delete(doc(db, 'users', user.uid, 'projects', safeId));
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export function subscribeCloudProjects(
   uid: string,
   onProjects: (projects: SavedProject[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
   const path = `users/${uid}/projects`;
-  const projectsQuery = query(
-    collection(db, 'users', uid, 'projects'),
-    where('ownerUid', '==', uid),
-  );
+  const projectsQuery = query(collection(db, 'users', uid, 'projects'));
 
   return onSnapshot(
     projectsQuery,
@@ -221,13 +266,18 @@ export function subscribeCloudProjects(
       const items: SavedProject[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         const updatedRaw = data.updatedAt;
+        const createdRaw = data.createdAt;
         const updatedMs =
           updatedRaw instanceof Timestamp ? updatedRaw.toMillis() : Date.now();
+        const createdMs =
+          createdRaw instanceof Timestamp ? createdRaw.toMillis() : updatedMs;
         return {
           id: String(data.id ?? docSnap.id),
           name: String(data.name ?? 'Untitled Sketch'),
           boardId: (data.boardId as BoardId) || 'uno-hc05',
-          workspaceState: (data.workspaceState as Record<string, unknown>) || {},
+          workspaceState:
+            ((data.workspaceJson ?? data.workspaceState) as Record<string, unknown>) || {},
+          createdAt: createdMs,
           updatedAt: updatedMs,
           source: 'cloud',
         };

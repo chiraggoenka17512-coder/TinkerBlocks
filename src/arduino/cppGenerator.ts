@@ -1,19 +1,61 @@
 import type {
   BooleanExpr,
   CompareOperator,
+  MathOperator,
   NumericExpr,
   ProgramAst,
   StatementNode,
 } from './types';
 
-function formatNumericExpr(expr: NumericExpr, clamp?: [number, number]): string {
-  if (expr.kind === 'ultrasonic') {
-    return `readUltrasonicCm(${expr.trigPin}, ${expr.echoPin})`;
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return { r: 0, g: 229, b: 255 };
+  return {
+    r: parseInt(clean.slice(0, 2), 16) || 0,
+    g: parseInt(clean.slice(2, 4), 16) || 0,
+    b: parseInt(clean.slice(4, 6), 16) || 0,
+  };
+}
+
+function formatMathOp(op: MathOperator): string {
+  switch (op) {
+    case 'ADD':
+      return '+';
+    case 'SUB':
+      return '-';
+    case 'MUL':
+      return '*';
+    case 'DIV':
+      return '/';
   }
-  const num = clamp
-    ? Math.max(clamp[0], Math.min(clamp[1], Math.round(expr.value)))
-    : expr.value;
-  return String(num);
+}
+
+function formatNumericExpr(
+  expr: NumericExpr,
+  clamp?: [number, number],
+  usesRandomRef?: { value: boolean },
+): string {
+  switch (expr.kind) {
+    case 'ultrasonic':
+      return `readUltrasonicCm(${expr.trigPin}, ${expr.echoPin})`;
+    case 'analog_read':
+      return `analogRead(${expr.pin})`;
+    case 'map_range':
+      return `map(${formatNumericExpr(expr.value, undefined, usesRandomRef)}, ${expr.fromLow}, ${expr.fromHigh}, ${expr.toLow}, ${expr.toHigh})`;
+    case 'math_op':
+      return `(${formatNumericExpr(expr.left, undefined, usesRandomRef)} ${formatMathOp(expr.op)} ${formatNumericExpr(expr.right, undefined, usesRandomRef)})`;
+    case 'random':
+      if (usesRandomRef) usesRandomRef.value = true;
+      return `random(${formatNumericExpr(expr.min, undefined, usesRandomRef)}, (${formatNumericExpr(expr.max, undefined, usesRandomRef)}) + 1)`;
+    case 'var_get':
+      return expr.name;
+    case 'number': {
+      const num = clamp
+        ? Math.max(clamp[0], Math.min(clamp[1], Math.round(expr.value)))
+        : expr.value;
+      return String(num);
+    }
+  }
 }
 
 function formatOperator(op: CompareOperator): string {
@@ -33,15 +75,33 @@ function formatOperator(op: CompareOperator): string {
   }
 }
 
-function formatBooleanExpr(expr: BooleanExpr): string {
-  if (expr.kind === 'boolean') return expr.value ? 'true' : 'false';
-  return `${formatNumericExpr(expr.left)} ${formatOperator(expr.op)} ${formatNumericExpr(expr.right)}`;
+function formatBooleanExpr(
+  expr: BooleanExpr,
+  usesRandomRef?: { value: boolean },
+): string {
+  switch (expr.kind) {
+    case 'boolean':
+      return expr.value ? 'true' : 'false';
+    case 'button_pressed':
+      return `(digitalRead(${expr.pin}) == LOW)`;
+    case 'logic_op':
+      return `(${formatBooleanExpr(expr.left, usesRandomRef)} ${
+        expr.op === 'AND' ? '&&' : '||'
+      } ${formatBooleanExpr(expr.right, usesRandomRef)})`;
+    case 'logic_not':
+      return `!(${formatBooleanExpr(expr.operand, usesRandomRef)})`;
+    case 'compare':
+      return `(${formatNumericExpr(expr.left, undefined, usesRandomRef)} ${formatOperator(
+        expr.op,
+      )} ${formatNumericExpr(expr.right, undefined, usesRandomRef)})`;
+  }
 }
 
 function emitStatements(
   stmts: StatementNode[],
   indentLevel: number,
   loopVarDepth: number,
+  usesRandomRef: { value: boolean },
 ): string[] {
   const pad = '  '.repeat(indentLevel);
   const lines: string[] = [];
@@ -53,14 +113,73 @@ function emitStatements(
         break;
 
       case 'pwm_write': {
-        const val = formatNumericExpr(stmt.value, [0, 255]);
-        lines.push(`${pad}analogWrite(${stmt.pin}, ${val});`);
+        const val = formatNumericExpr(stmt.value, [0, 255], usesRandomRef);
+        lines.push(`${pad}analogWrite(${stmt.pin}, constrain(${val}, 0, 255));`);
+        break;
+      }
+
+      case 'rgb_led': {
+        const { r, g, b } = hexToRgb(stmt.colorHex);
+        lines.push(`${pad}analogWrite(${stmt.rPin}, ${r});`);
+        lines.push(`${pad}analogWrite(${stmt.gPin}, ${g});`);
+        lines.push(`${pad}analogWrite(${stmt.bPin}, ${b});`);
+        break;
+      }
+
+      case 'dc_motor': {
+        const speed = formatNumericExpr(stmt.speed, [0, 255], usesRandomRef);
+        lines.push(
+          `${pad}digitalWrite(${stmt.dirPin}, ${
+            stmt.direction === 'FORWARD' ? 'HIGH' : 'LOW'
+          });`,
+        );
+        lines.push(`${pad}analogWrite(${stmt.pwmPin}, constrain(${speed}, 0, 255));`);
         break;
       }
 
       case 'servo_move': {
-        const angle = formatNumericExpr(stmt.angle, [0, 180]);
-        lines.push(`${pad}servo_pin${stmt.pin}.write(${angle});`);
+        const angle = formatNumericExpr(stmt.angle, [0, 180], usesRandomRef);
+        lines.push(`${pad}servo_pin${stmt.pin}.write(constrain(${angle}, 0, 180));`);
+        break;
+      }
+
+      case 'buzzer_tone': {
+        const freq = formatNumericExpr(stmt.frequency, [50, 4000], usesRandomRef);
+        if (stmt.durationSec === null) {
+          lines.push(`${pad}tone(${stmt.pin}, ${freq});`);
+        } else {
+          const msExpr =
+            stmt.durationSec.kind === 'number'
+              ? String(Math.max(20, Math.round(stmt.durationSec.value * 1000)))
+              : `(unsigned long)(${formatNumericExpr(stmt.durationSec, undefined, usesRandomRef)} * 1000)`;
+          lines.push(`${pad}tone(${stmt.pin}, ${freq}, ${msExpr});`);
+          lines.push(`${pad}delay(${msExpr});`);
+        }
+        break;
+      }
+
+      case 'buzzer_stop':
+        lines.push(`${pad}noTone(${stmt.pin});`);
+        break;
+
+      case 'var_set':
+        lines.push(
+          `${pad}${stmt.name} = ${formatNumericExpr(stmt.value, undefined, usesRandomRef)};`,
+        );
+        break;
+
+      case 'var_change':
+        lines.push(
+          `${pad}${stmt.name} += ${formatNumericExpr(stmt.delta, undefined, usesRandomRef)};`,
+        );
+        break;
+
+      case 'serial_print': {
+        const safeLabel = stmt.label.replace(/"/g, '\\"');
+        lines.push(`${pad}Serial.print("${safeLabel}: ");`);
+        lines.push(
+          `${pad}Serial.println(${formatNumericExpr(stmt.value, undefined, usesRandomRef)});`,
+        );
         break;
       }
 
@@ -69,7 +188,13 @@ function emitStatements(
           const ms = Math.max(0, Math.round(stmt.seconds.value * 1000));
           lines.push(`${pad}delay(${ms});`);
         } else {
-          lines.push(`${pad}delay((unsigned long)(${formatNumericExpr(stmt.seconds)} * 1000));`);
+          lines.push(
+            `${pad}delay((unsigned long)(${formatNumericExpr(
+              stmt.seconds,
+              undefined,
+              usesRandomRef,
+            )} * 1000));`,
+          );
         }
         break;
       }
@@ -80,19 +205,19 @@ function emitStatements(
         const count =
           stmt.times.kind === 'number'
             ? String(Math.max(0, Math.round(stmt.times.value)))
-            : formatNumericExpr(stmt.times);
+            : formatNumericExpr(stmt.times, undefined, usesRandomRef);
         lines.push(`${pad}for (int ${varName} = 0; ${varName} < ${count}; ${varName}++) {`);
-        lines.push(...emitStatements(stmt.body, indentLevel + 1, loopVarDepth + 1));
+        lines.push(...emitStatements(stmt.body, indentLevel + 1, loopVarDepth + 1, usesRandomRef));
         lines.push(`${pad}}`);
         break;
       }
 
       case 'if_else': {
-        lines.push(`${pad}if (${formatBooleanExpr(stmt.condition)}) {`);
-        lines.push(...emitStatements(stmt.thenBody, indentLevel + 1, loopVarDepth));
+        lines.push(`${pad}if ${formatBooleanExpr(stmt.condition, usesRandomRef)} {`);
+        lines.push(...emitStatements(stmt.thenBody, indentLevel + 1, loopVarDepth, usesRandomRef));
         if (stmt.elseBody.length > 0) {
           lines.push(`${pad}} else {`);
-          lines.push(...emitStatements(stmt.elseBody, indentLevel + 1, loopVarDepth));
+          lines.push(...emitStatements(stmt.elseBody, indentLevel + 1, loopVarDepth, usesRandomRef));
         }
         lines.push(`${pad}}`);
         break;
@@ -105,12 +230,23 @@ function emitStatements(
 
 export function generateArduinoCpp(ast: ProgramAst): string {
   const lines: string[] = [];
+  const usesRandomRef = { value: false };
+
+  const setupLines = emitStatements(ast.setupStatements, 1, 0, usesRandomRef);
+  const loopLines = emitStatements(ast.loopStatements, 1, 0, usesRandomRef);
 
   if (ast.servoPins.length > 0) {
     lines.push('#include <Servo.h>');
     lines.push('');
     for (const pin of ast.servoPins) {
       lines.push(`Servo servo_pin${pin};`);
+    }
+    lines.push('');
+  }
+
+  if (ast.variables.length > 0) {
+    for (const v of ast.variables) {
+      lines.push(`int ${v} = 0;`);
     }
     lines.push('');
   }
@@ -132,6 +268,13 @@ export function generateArduinoCpp(ast: ProgramAst): string {
   lines.push('void setup() {');
   const setupPinsDone = new Set<string>();
 
+  if (ast.usesSerial) {
+    lines.push('  Serial.begin(115200);');
+  }
+  if (usesRandomRef.value) {
+    lines.push('  randomSeed(analogRead(A0));');
+  }
+
   for (const pin of ast.digitalOutputPins) {
     lines.push(`  pinMode(${pin}, OUTPUT);`);
     setupPinsDone.add(`OUT:${pin}`);
@@ -140,6 +283,18 @@ export function generateArduinoCpp(ast: ProgramAst): string {
     if (!setupPinsDone.has(`OUT:${pin}`)) {
       lines.push(`  pinMode(${pin}, OUTPUT);`);
       setupPinsDone.add(`OUT:${pin}`);
+    }
+  }
+  for (const pin of ast.buzzerPins) {
+    if (!setupPinsDone.has(`OUT:${pin}`)) {
+      lines.push(`  pinMode(${pin}, OUTPUT);`);
+      setupPinsDone.add(`OUT:${pin}`);
+    }
+  }
+  for (const pin of ast.buttonPins) {
+    if (!setupPinsDone.has(`INP:${pin}`)) {
+      lines.push(`  pinMode(${pin}, INPUT_PULLUP);`);
+      setupPinsDone.add(`INP:${pin}`);
     }
   }
   for (const pair of ast.ultrasonicPairs) {
@@ -156,18 +311,23 @@ export function generateArduinoCpp(ast: ProgramAst): string {
     lines.push(`  servo_pin${pin}.attach(${pin});`);
   }
 
-  if (ast.setupStatements.length > 0) {
-    if (setupPinsDone.size > 0 || ast.servoPins.length > 0) {
+  if (setupLines.length > 0) {
+    if (
+      setupPinsDone.size > 0 ||
+      ast.servoPins.length > 0 ||
+      ast.usesSerial ||
+      usesRandomRef.value
+    ) {
       lines.push('');
     }
-    lines.push(...emitStatements(ast.setupStatements, 1, 0));
+    lines.push(...setupLines);
   }
   lines.push('}');
   lines.push('');
 
   lines.push('void loop() {');
-  if (ast.loopStatements.length > 0) {
-    lines.push(...emitStatements(ast.loopStatements, 1, 0));
+  if (loopLines.length > 0) {
+    lines.push(...loopLines);
   } else {
     lines.push('  // Drag blocks inside "Forever (loop)" to run continuously');
   }

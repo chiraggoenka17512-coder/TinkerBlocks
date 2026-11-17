@@ -15,15 +15,50 @@
   }
 }
 
+/* Subtly dotted hardware engineering surface */
+.engineering-dots-bg {
+  background-color: #fbfbfa;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Legacy grid utility kept for Landing Page hero */
 .workshop-grid-bg {
   background-color: #faf8f4;
   background-image:
-    linear-gradient(to right, rgba(226, 221, 211, 0.55) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(226, 221, 211, 0.55) 1px, transparent 1px);
+    linear-gradient(to right, rgba(203, 213, 225, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(203, 213, 225, 0.45) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-/* Blockly Zelos Workshop Customization */
+/* Hide Blockly's built-in left category rail (replaced by custom compact rail) */
+.blocklyToolboxDiv,
+.blocklyToolbox {
+  display: none !important;
+  width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
+
+/* Override Tailwind v4 preflight `svg { display: block }` when Blockly hides scrollbars via display="none" */
+.injectionDiv svg[display="none"],
+.blocklySvg[display="none"],
+svg.blocklyScrollbarVertical[display="none"],
+svg.blocklyScrollbarHorizontal[display="none"],
+svg.blocklyFlyoutScrollbar[display="none"] {
+  display: none !important;
+}
+
+.blocklyFlyoutBackground {
+  fill: #f8fafc !important;
+  fill-opacity: 0.98 !important;
+}
+
+.blocklyFlyout {
+  border-right: 1px solid #cbd5e1 !important;
+}
+
 .blocklySvg {
   background-color: transparent !important;
 }
@@ -32,43 +67,18 @@
   stroke: none !important;
 }
 
-.blocklyToolboxDiv {
-  background-color: #ffffff !important;
-  border-right: 1px solid #e2ddd3 !important;
-  padding: 12px 8px !important;
+.blocklyScrollbarBackground {
+  fill: transparent !important;
 }
 
-.blocklyTreeRow {
-  height: auto !important;
-  margin-bottom: 6px !important;
-  padding: 8px 12px !important;
-  border-radius: 10px !important;
-  cursor: pointer !important;
-  transition: transform 120ms ease, background-color 120ms ease !important;
+.blocklyScrollbarHandle {
+  fill: #94a3b8 !important;
+  fill-opacity: 0.45 !important;
 }
 
-.blocklyTreeRow:hover {
-  background-color: #f3efe6 !important;
-}
-
-.blocklyTreeSelected {
-  background-color: #eef6ff !important;
-}
-
-.blocklyTreeLabel {
-  font-family: "Plus Jakarta Sans", system-ui, sans-serif !important;
-  font-size: 13.5px !important;
-  font-weight: 600 !important;
-  color: #1e293b !important;
-}
-
-.blocklyFlyoutBackground {
-  fill: #fdfbf7 !important;
-  fill-opacity: 0.96 !important;
-}
-
-.blocklyFlyout {
-  border-right: 1px solid #e2ddd3 !important;
+.blocklyScrollbarHandle:hover {
+  fill: #64748b !important;
+  fill-opacity: 0.75 !important;
 }
 
 .blocklyText {
