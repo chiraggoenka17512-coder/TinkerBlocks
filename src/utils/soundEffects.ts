@@ -1,0 +1,124 @@
+class SoundEffectsManager {
+  private ctx: AudioContext | null = null;
+  private enabled: boolean = true;
+
+  constructor() {
+    try {
+      const saved = localStorage.getItem('tinkerblocks_sound_enabled');
+      if (saved !== null) {
+        this.enabled = saved === 'true';
+      }
+    } catch {
+      this.enabled = true;
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  public setEnabled(next: boolean): void {
+    this.enabled = next;
+    try {
+      localStorage.setItem('tinkerblocks_sound_enabled', String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private getContext(): AudioContext | null {
+    if (!this.enabled || typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  /** Playful light marimba pluck when picking up / dragging a block */
+  public playDrag(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(510, now + 0.055);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
+  /** Crisp warm two-note harmonic click when two blocks connect */
+  public playConnect(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(523.25, now); // C5
+    gain1.gain.setValueAtTime(0.001, now);
+    gain1.gain.linearRampToValueAtTime(0.09, now + 0.008);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.09);
+
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(783.99, now + 0.032); // G5
+    gain2.gain.setValueAtTime(0.001, now + 0.032);
+    gain2.gain.linearRampToValueAtTime(0.085, now + 0.042);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.032);
+    osc2.stop(now + 0.135);
+  }
+
+  /** Soft descending release pop when disconnecting blocks */
+  public playDisconnect(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(430, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.075, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+}
+
+export const soundEffects = new SoundEffectsManager();

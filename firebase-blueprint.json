@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private root user document anchoring a student's cloud-saved Blockly Arduino projects.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in student.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the TinkerBlocks navigation bar.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the student account record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest account activity."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "ArduinoProject": {
+      "title": "ArduinoProject",
+      "description": "Saved Blockly Arduino workspace belonging to a specific student user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Project document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student who owns this project.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable title of the student's Arduino project.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "boardId": {
+          "type": "string",
+          "description": "Selected target microcontroller board.",
+          "enum": ["uno-hc05", "nano", "esp32-ble"]
+        },
+        "workspaceState": {
+          "type": "object",
+          "description": "Native Firestore Map representing the serialized Blockly workspace state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was last saved."
+        }
+      },
+      "required": ["id", "ownerUid", "name", "boardId", "workspaceState", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private student profile record used as the Master Gate parent document for cloud projects."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ArduinoProject" },
+      "description": "Student-owned Blockly Arduino workspaces persisted in Cloud Firestore."
+    }
+  }
+}

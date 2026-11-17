@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+}
+
+.workshop-grid-bg {
+  background-color: #faf8f4;
+  background-image:
+    linear-gradient(to right, rgba(226, 221, 211, 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 221, 211, 0.55) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Blockly Zelos Workshop Customization */
+.blocklySvg {
+  background-color: transparent !important;
+}
+
+.blocklyMainBackground {
+  stroke: none !important;
+}
+
+.blocklyToolboxDiv {
+  background-color: #ffffff !important;
+  border-right: 1px solid #e2ddd3 !important;
+  padding: 12px 8px !important;
+}
+
+.blocklyTreeRow {
+  height: auto !important;
+  margin-bottom: 6px !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  cursor: pointer !important;
+  transition: transform 120ms ease, background-color 120ms ease !important;
+}
+
+.blocklyTreeRow:hover {
+  background-color: #f3efe6 !important;
+}
+
+.blocklyTreeSelected {
+  background-color: #eef6ff !important;
+}
+
+.blocklyTreeLabel {
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  color: #1e293b !important;
+}
+
+.blocklyFlyoutBackground {
+  fill: #fdfbf7 !important;
+  fill-opacity: 0.96 !important;
+}
+
+.blocklyFlyout {
+  border-right: 1px solid #e2ddd3 !important;
+}
+
+.blocklyText {
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif !important;
+  font-weight: 600 !important;
+}
+
+.blocklyDropdownText {
+  font-family: "JetBrains Mono", monospace !important;
+  font-weight: 600 !important;
+}
