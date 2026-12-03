@@ -50,6 +50,13 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "userId": {
+          "type": "string",
+          "description": "Optional alias of ownerUid for user-scoped queries.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "name": {
           "type": "string",
           "description": "Human-readable title of the student's Arduino project.",
@@ -77,6 +84,65 @@
         }
       },
       "required": ["name", "boardId", "workspaceJson", "createdAt", "updatedAt"]
+    },
+    "SavedCircuit": {
+      "title": "SavedCircuit",
+      "description": "Saved 3D Build Mode electronics circuit belonging to a specific student user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Circuit document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student who owns this circuit.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the saved 3D circuit.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "boardId": {
+          "type": "string",
+          "description": "Selected target microcontroller board.",
+          "enum": ["uno-hc05", "nano", "esp32-ble"]
+        },
+        "bbCols": {
+          "type": "integer",
+          "description": "Breadboard column count.",
+          "minimum": 30,
+          "maximum": 60
+        },
+        "parts": {
+          "type": "array",
+          "description": "Placed 3D components in Build Mode (max 60).",
+          "maxItems": 60
+        },
+        "wires": {
+          "type": "array",
+          "description": "Manual jumper wires in Build Mode (max 120).",
+          "maxItems": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the circuit was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the circuit was last saved."
+        }
+      },
+      "required": ["id", "ownerUid", "name", "boardId", "bbCols", "parts", "wires", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -87,6 +153,14 @@
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/ArduinoProject" },
       "description": "Student-owned Blockly Arduino workspaces persisted in Cloud Firestore."
+    },
+    "/users/{userId}/circuits/{circuitId}": {
+      "schema": { "$ref": "#/entities/SavedCircuit" },
+      "description": "Student-owned 3D Build Mode circuits persisted in Cloud Firestore."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ArduinoProject" },
+      "description": "Optional top-level project documents scoped strictly by ownerUid or userId."
     }
   }
 }

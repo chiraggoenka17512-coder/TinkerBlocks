@@ -471,6 +471,324 @@ export function registerArduinoBlocks(): void {
       tooltip: 'Prints a value to the Serial Monitor (Serial.println).',
       helpUrl: '',
     },
+
+    // 9. New Pins & LED Helpers
+    {
+      type: 'arduino_led_blink',
+      message0: 'Blink LED on %1  %2 times  every %3 sec',
+      args0: [
+        { type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS },
+        { type: 'input_value', name: 'TIMES', check: 'Number' },
+        { type: 'input_value', name: 'INTERVAL', check: 'Number' },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0284C7',
+      tooltip: 'Blinks an LED on and off smoothly for a chosen count and interval.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_led_fade',
+      message0: 'Fade PWM %1  from %2 to %3  over %4 sec',
+      args0: [
+        { type: 'field_dropdown', name: 'PIN', options: PWM_PINS },
+        { type: 'input_value', name: 'FROM', check: 'Number' },
+        { type: 'input_value', name: 'TO', check: 'Number' },
+        { type: 'input_value', name: 'DURATION', check: 'Number' },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0284C7',
+      tooltip: 'Smoothly fades a PWM LED brightness between two values.',
+      helpUrl: '',
+    },
+
+    // 10. New Sensors & Switches
+    {
+      type: 'arduino_ldr_read',
+      message0: 'Read Light Sensor (LDR) %1 (0–100%)',
+      args0: [{ type: 'field_dropdown', name: 'PIN', options: ANALOG_PINS }],
+      output: 'Number',
+      inputsInline: true,
+      colour: '#059669',
+      tooltip: 'Reads ambient brightness percentage (0–100%) from a photoresistor.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_dht_read',
+      message0: 'Read DHT11 %1 on %2',
+      args0: [
+        {
+          type: 'field_dropdown',
+          name: 'METRIC',
+          options: [
+            ['Temperature (°C)', 'TEMP'],
+            ['Humidity (%)', 'HUMIDITY'],
+          ],
+        },
+        { type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS },
+      ],
+      output: 'Number',
+      inputsInline: true,
+      colour: '#059669',
+      tooltip: 'Reads temperature (°C) or relative humidity (%) from a DHT11 sensor.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_slideswitch_on',
+      message0: 'Slide Switch on %1 is ON?',
+      args0: [{ type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS }],
+      output: 'Boolean',
+      inputsInline: true,
+      colour: '#059669',
+      tooltip: 'Returns true when the slide switch connected to the pin is flipped ON.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_button_debounced',
+      message0: 'Debounced Button on %1 Pressed?',
+      args0: [{ type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS }],
+      output: 'Boolean',
+      inputsInline: true,
+      colour: '#059669',
+      tooltip: 'Reads a pushbutton with 30ms hardware bounce filtering.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_button_edge',
+      message0: 'Button on %1 Newly Pressed? (Edge)',
+      args0: [{ type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS }],
+      output: 'Boolean',
+      inputsInline: true,
+      colour: '#059669',
+      tooltip: 'Returns true only once on the moment the button transitions from released to pressed.',
+      helpUrl: '',
+    },
+
+    // 11. Melody Preset Helper
+    {
+      type: 'arduino_buzzer_melody',
+      message0: 'Play Melody %1 on %2',
+      args0: [
+        {
+          type: 'field_dropdown',
+          name: 'PRESET',
+          options: [
+            ['Victory Fanfare', 'VICTORY'],
+            ['Alert Alarm', 'ALARM'],
+            ['Police Siren', 'SIREN'],
+            ['Twinkle Star', 'TWINKLE'],
+            ['Double Beep', 'BEEP'],
+          ],
+        },
+        { type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#8B5CF6',
+      tooltip: 'Plays a built-in musical melody preset on the piezo buzzer.',
+      helpUrl: '',
+    },
+
+    // 12. Displays (16x2 LCD, 128x64 OLED, 7-Segment)
+    {
+      type: 'arduino_lcd_clear',
+      message0: 'LCD 16×2 Clear Screen',
+      previousStatement: null,
+      nextStatement: null,
+      colour: '#0891B2',
+      tooltip: 'Clears both rows of the 16×2 I2C LCD display.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_lcd_print',
+      message0: 'LCD Print %1  Val %2  Row %3 Col %4',
+      args0: [
+        { type: 'field_input', name: 'TEXT', text: 'Temp:' },
+        { type: 'input_value', name: 'VALUE', check: 'Number' },
+        {
+          type: 'field_dropdown',
+          name: 'ROW',
+          options: [
+            ['Row 0 (Top)', '0'],
+            ['Row 1 (Bottom)', '1'],
+          ],
+        },
+        { type: 'field_number', name: 'COL', value: 0, min: 0, max: 15 },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0891B2',
+      tooltip: 'Prints text and optional numeric value onto the 16×2 I2C LCD screen.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_oled_clear',
+      message0: 'OLED 128×64 Clear Display',
+      previousStatement: null,
+      nextStatement: null,
+      colour: '#0891B2',
+      tooltip: 'Clears the 128×64 SSD1306 OLED mini display.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_oled_text',
+      message0: 'OLED Text %1  Val %2  X %3 Y %4',
+      args0: [
+        { type: 'field_input', name: 'TEXT', text: 'Lux:' },
+        { type: 'input_value', name: 'VALUE', check: 'Number' },
+        { type: 'input_value', name: 'X', check: 'Number' },
+        { type: 'input_value', name: 'Y', check: 'Number' },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0891B2',
+      tooltip: 'Draws crisp text at pixel coordinates (X, Y) on the OLED mini display.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_oled_shape',
+      message0: 'OLED Draw %1  at X %2 Y %3  Size %4',
+      args0: [
+        {
+          type: 'field_dropdown',
+          name: 'SHAPE',
+          options: [
+            ['Progress Bar (%)', 'BAR'],
+            ['Rectangle', 'RECT'],
+            ['Circle', 'CIRCLE'],
+          ],
+        },
+        { type: 'input_value', name: 'X', check: 'Number' },
+        { type: 'input_value', name: 'Y', check: 'Number' },
+        { type: 'input_value', name: 'SIZE', check: 'Number' },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0891B2',
+      tooltip: 'Draws a progress bar, rectangle, or circle on the 128×64 OLED display.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_sevenseg_digit',
+      message0: '7-Segment Show Digit %1 on %2',
+      args0: [
+        { type: 'input_value', name: 'VALUE', check: 'Number' },
+        { type: 'field_dropdown', name: 'PIN', options: DIGITAL_PINS },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#0891B2',
+      tooltip: 'Displays a digit (0–9, or -1 to blank) on the 7-segment LED display.',
+      helpUrl: '',
+    },
+
+    // 13. Control Extras (While, Wait Until, Millis)
+    {
+      type: 'arduino_while',
+      message0: 'While %1 do %2 %3',
+      args0: [
+        { type: 'input_value', name: 'CONDITION', check: 'Boolean' },
+        { type: 'input_dummy' },
+        { type: 'input_statement', name: 'DO' },
+      ],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#EA580C',
+      tooltip: 'Repeats the enclosed blocks while the condition stays true.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_wait_until',
+      message0: 'Wait Until %1',
+      args0: [{ type: 'input_value', name: 'CONDITION', check: 'Boolean' }],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#EA580C',
+      tooltip: 'Pauses execution until the condition becomes true.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_millis',
+      message0: 'Elapsed Time (ms)',
+      output: 'Number',
+      colour: '#EA580C',
+      tooltip: 'Returns milliseconds since the program started (millis()).',
+      helpUrl: '',
+    },
+
+    // 14. Math Extras (Constrain, Abs, Modulo)
+    {
+      type: 'arduino_constrain',
+      message0: 'Constrain %1 between %2 and %3',
+      args0: [
+        { type: 'input_value', name: 'VALUE', check: 'Number' },
+        { type: 'input_value', name: 'MIN', check: 'Number' },
+        { type: 'input_value', name: 'MAX', check: 'Number' },
+      ],
+      output: 'Number',
+      inputsInline: true,
+      colour: '#0D9488',
+      tooltip: 'Clamps a number so it never goes below min or above max.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_math_abs',
+      message0: 'Abs %1',
+      args0: [{ type: 'input_value', name: 'VALUE', check: 'Number' }],
+      output: 'Number',
+      inputsInline: true,
+      colour: '#0D9488',
+      tooltip: 'Returns the positive absolute value of a number.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_math_mod',
+      message0: 'Remainder %1 % %2',
+      args0: [
+        { type: 'input_value', name: 'LEFT', check: 'Number' },
+        { type: 'input_value', name: 'RIGHT', check: 'Number' },
+      ],
+      output: 'Number',
+      inputsInline: true,
+      colour: '#0D9488',
+      tooltip: 'Returns the integer remainder (modulo) of dividing two numbers.',
+      helpUrl: '',
+    },
+
+    // 15. Custom Functions
+    {
+      type: 'arduino_fn_define',
+      message0: 'Define Function %1 %2 %3',
+      args0: [
+        { type: 'field_input', name: 'NAME', text: 'blinkAlert' },
+        { type: 'input_dummy' },
+        { type: 'input_statement', name: 'DO' },
+      ],
+      colour: '#4F46E5',
+      tooltip: 'Defines a reusable custom Arduino void function you can call from anywhere.',
+      helpUrl: '',
+    },
+    {
+      type: 'arduino_fn_call',
+      message0: 'Call Function %1',
+      args0: [{ type: 'field_input', name: 'NAME', text: 'blinkAlert' }],
+      previousStatement: null,
+      nextStatement: null,
+      inputsInline: true,
+      colour: '#4F46E5',
+      tooltip: 'Runs your named custom function.',
+      helpUrl: '',
+    },
   ]);
 }
 
@@ -478,11 +796,13 @@ export type ToolboxCategoryId =
   | 'basics'
   | 'pins'
   | 'inputs'
+  | 'displays'
   | 'sound'
   | 'motors'
   | 'control'
   | 'logic'
-  | 'variables';
+  | 'variables'
+  | 'functions';
 
 export interface ToolboxBlockItem {
   categoryId: ToolboxCategoryId;
@@ -522,6 +842,13 @@ export const TOOLBOX_CATEGORIES: ToolboxCategoryMeta[] = [
     borderHex: '#10B981',
   },
   {
+    id: 'displays',
+    name: 'Displays',
+    colour: '#0891B2',
+    softBg: '#CFFAFE',
+    borderHex: '#22D3EE',
+  },
+  {
     id: 'sound',
     name: 'Sound & Buzzer',
     colour: '#7C3AED',
@@ -555,6 +882,13 @@ export const TOOLBOX_CATEGORIES: ToolboxCategoryMeta[] = [
     colour: '#E11D48',
     softBg: '#FFE4E6',
     borderHex: '#F43F5E',
+  },
+  {
+    id: 'functions',
+    name: 'Functions',
+    colour: '#4F46E5',
+    softBg: '#E0E7FF',
+    borderHex: '#6366F1',
   },
 ];
 
@@ -910,6 +1244,269 @@ export const TOOLBOX_BLOCKS: ToolboxBlockItem[] = [
       inputs: {
         VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
       },
+    },
+  },
+
+  // New LED Helpers (Pins & LEDs)
+  {
+    categoryId: 'pins',
+    title: 'Blink LED (Times & Interval)',
+    keywords: ['blink', 'flash', 'led', 'pin', 'helper'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_led_blink',
+      fields: { PIN: '13' },
+      inputs: {
+        TIMES: { shadow: { type: 'math_number', fields: { NUM: 3 } } },
+        INTERVAL: { shadow: { type: 'math_number', fields: { NUM: 0.3 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'pins',
+    title: 'Fade PWM LED Smoothly',
+    keywords: ['fade', 'pwm', 'dim', 'breathe', 'led', 'brightness'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_led_fade',
+      fields: { PIN: '9' },
+      inputs: {
+        FROM: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+        TO: { shadow: { type: 'math_number', fields: { NUM: 255 } } },
+        DURATION: { shadow: { type: 'math_number', fields: { NUM: 1 } } },
+      },
+    },
+  },
+
+  // New Inputs & Sensors
+  {
+    categoryId: 'inputs',
+    title: 'Read Light Sensor (LDR)',
+    keywords: ['ldr', 'light', 'photoresistor', 'lux', 'brightness', 'sensor', 'night'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_ldr_read',
+      fields: { PIN: 'A1' },
+    },
+  },
+  {
+    categoryId: 'inputs',
+    title: 'Read DHT11 Temp / Humidity',
+    keywords: ['dht11', 'temperature', 'humidity', 'climate', 'weather', 'sensor', 'celsius'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_dht_read',
+      fields: { METRIC: 'TEMP', PIN: '7' },
+    },
+  },
+  {
+    categoryId: 'inputs',
+    title: 'Read Slide Switch ON?',
+    keywords: ['slide', 'switch', 'toggle', 'input', 'on', 'off'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_slideswitch_on',
+      fields: { PIN: '3' },
+    },
+  },
+  {
+    categoryId: 'inputs',
+    title: 'Debounced Button Pressed?',
+    keywords: ['button', 'debounce', 'filter', 'clean', 'press'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_button_debounced',
+      fields: { PIN: '2' },
+    },
+  },
+  {
+    categoryId: 'inputs',
+    title: 'Button Newly Pressed? (Edge)',
+    keywords: ['button', 'edge', 'trigger', 'click', 'rising', 'once'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_button_edge',
+      fields: { PIN: '2' },
+    },
+  },
+
+  // Displays Category
+  {
+    categoryId: 'displays',
+    title: 'LCD 16×2 Print',
+    keywords: ['lcd', '16x2', 'i2c', 'screen', 'display', 'text', 'print'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_lcd_print',
+      fields: { TEXT: 'Temp: ', ROW: '0', COL: 0 },
+      inputs: {
+        VALUE: { shadow: { type: 'math_number', fields: { NUM: 24 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'displays',
+    title: 'LCD 16×2 Clear',
+    keywords: ['lcd', 'clear', 'erase', 'screen', 'display'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_lcd_clear',
+    },
+  },
+  {
+    categoryId: 'displays',
+    title: 'OLED 128×64 Print Text',
+    keywords: ['oled', 'ssd1306', 'screen', 'display', 'text', 'mini'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_oled_text',
+      fields: { TEXT: 'Lux: ' },
+      inputs: {
+        VALUE: { shadow: { type: 'math_number', fields: { NUM: 75 } } },
+        X: { shadow: { type: 'math_number', fields: { NUM: 6 } } },
+        Y: { shadow: { type: 'math_number', fields: { NUM: 16 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'displays',
+    title: 'OLED Draw Bar / Shape',
+    keywords: ['oled', 'draw', 'bar', 'progress', 'rect', 'circle', 'shape'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_oled_shape',
+      fields: { SHAPE: 'BAR' },
+      inputs: {
+        X: { shadow: { type: 'math_number', fields: { NUM: 8 } } },
+        Y: { shadow: { type: 'math_number', fields: { NUM: 40 } } },
+        SIZE: { shadow: { type: 'math_number', fields: { NUM: 70 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'displays',
+    title: 'OLED 128×64 Clear',
+    keywords: ['oled', 'clear', 'display', 'screen'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_oled_clear',
+    },
+  },
+  {
+    categoryId: 'displays',
+    title: '7-Segment Show Digit',
+    keywords: ['7-segment', 'seven', 'segment', 'digit', 'number', 'display', 'counter'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_sevenseg_digit',
+      fields: { PIN: '12' },
+      inputs: {
+        VALUE: { shadow: { type: 'math_number', fields: { NUM: 7 } } },
+      },
+    },
+  },
+
+  // Sound Melody Preset
+  {
+    categoryId: 'sound',
+    title: 'Play Melody Preset',
+    keywords: ['melody', 'song', 'victory', 'alarm', 'siren', 'twinkle', 'buzzer', 'preset'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_buzzer_melody',
+      fields: { PRESET: 'VICTORY', PIN: '8' },
+    },
+  },
+
+  // Control Extras
+  {
+    categoryId: 'control',
+    title: 'While condition do',
+    keywords: ['while', 'loop', 'condition', 'repeat', 'control'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_while',
+    },
+  },
+  {
+    categoryId: 'control',
+    title: 'Wait Until condition',
+    keywords: ['wait', 'until', 'pause', 'trigger', 'control'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_wait_until',
+    },
+  },
+  {
+    categoryId: 'control',
+    title: 'Elapsed Time (millis)',
+    keywords: ['millis', 'timer', 'clock', 'time', 'elapsed', 'stopwatch'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_millis',
+    },
+  },
+
+  // Logic & Math Extras
+  {
+    categoryId: 'logic',
+    title: 'Constrain (clamp value)',
+    keywords: ['constrain', 'clamp', 'limit', 'range', 'math'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_constrain',
+      inputs: {
+        VALUE: { shadow: { type: 'math_number', fields: { NUM: 50 } } },
+        MIN: { shadow: { type: 'math_number', fields: { NUM: 0 } } },
+        MAX: { shadow: { type: 'math_number', fields: { NUM: 100 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'logic',
+    title: 'Absolute Value (abs)',
+    keywords: ['abs', 'absolute', 'positive', 'math'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_math_abs',
+      inputs: {
+        VALUE: { shadow: { type: 'math_number', fields: { NUM: -5 } } },
+      },
+    },
+  },
+  {
+    categoryId: 'logic',
+    title: 'Remainder (modulo %)',
+    keywords: ['modulo', 'remainder', 'mod', 'percent', 'even', 'odd', 'math'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_math_mod',
+      inputs: {
+        LEFT: { shadow: { type: 'math_number', fields: { NUM: 10 } } },
+        RIGHT: { shadow: { type: 'math_number', fields: { NUM: 3 } } },
+      },
+    },
+  },
+
+  // Custom Functions Category
+  {
+    categoryId: 'functions',
+    title: 'Define Function',
+    keywords: ['function', 'define', 'procedure', 'void', 'subroutine', 'reusable'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_fn_define',
+      fields: { NAME: 'blinkAlert' },
+    },
+  },
+  {
+    categoryId: 'functions',
+    title: 'Call Function',
+    keywords: ['function', 'call', 'run', 'invoke', 'procedure'],
+    blockJson: {
+      kind: 'block',
+      type: 'arduino_fn_call',
+      fields: { NAME: 'blinkAlert' },
     },
   },
 ];

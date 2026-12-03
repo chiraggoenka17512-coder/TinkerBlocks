@@ -31,6 +31,13 @@
   background-size: 24px 24px;
 }
 
+/* Warm light cream engineering dot-grid for flagship landing page */
+.landing-dot-grid {
+  background-color: #faf6ee;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.1) 1.15px, transparent 1.15px);
+  background-size: 24px 24px;
+}
+
 /* Hide Blockly's built-in left category rail (replaced by custom compact rail) */
 .blocklyToolboxDiv,
 .blocklyToolbox {

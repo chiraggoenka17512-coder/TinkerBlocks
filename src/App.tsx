@@ -5,6 +5,7 @@ import {
   Bluetooth,
   BluetoothConnected,
   Bot,
+  Box,
   Cable,
   Check,
   ChevronDown,
@@ -13,8 +14,12 @@ import {
   Download,
   FolderOpen,
   Home,
+  LayoutGrid,
+  Play,
+  Redo2,
   Save,
   Sparkles,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { parseWorkspaceToAst } from './arduino/ast';
@@ -35,6 +40,7 @@ import {
   type SavedProject,
 } from './arduino/types';
 import { AiCodingBuddy } from './components/AiCodingBuddy';
+import { AuthErrorModal } from './components/AuthErrorModal';
 import { BlocklyEditor } from './components/BlocklyEditor';
 import { CodePreviewPanel } from './components/CodePreviewPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -48,33 +54,54 @@ import { WiringGuideModal } from './components/WiringGuideModal';
 import {
   auth,
   bulkDeleteCloudProjects,
+  deleteCloudCircuit,
   deleteCloudProject,
   duplicateCloudProject,
   ensureUserAccount,
+  formatFirebaseUserError,
+  renameCloudCircuit,
   renameCloudProject,
+  saveCloudCircuit,
   saveCloudProject,
   signInWithGoogle,
   signOutUser,
+  subscribeCloudCircuits,
   subscribeCloudProjects,
 } from './firebase';
+import {
+  deleteLocalCircuit,
+  loadActiveCircuitDraft,
+  loadLocalCircuits,
+  renameLocalCircuit,
+} from './utils/circuitStorage';
 import {
   deleteLocalProject,
   loadLocalProjects,
   saveLocalProject,
 } from './utils/projectStorage';
+import { soundEffects } from './utils/soundEffects';
+import { SANDBOX_CIRCUIT_STORAGE_KEY } from './components/workbench3d/circuitChallenges';
+import type { SavedCircuit, StudentPart, StudentWire } from './components/workbench3d/studentCircuitTypes';
 
 const EMPTY_AST: ProgramAst = {
   setupStatements: [],
   loopStatements: [],
+  functions: {},
   digitalOutputPins: [],
   pwmPins: [],
   servoPins: [],
   buzzerPins: [],
   buttonPins: [],
+  slideSwitchPins: [],
   analogPins: [],
+  ldrPins: [],
+  dhtPins: [],
+  sevenSegPins: [],
   rgbConfigs: [],
   motorConfigs: [],
   ultrasonicPairs: [],
+  usesLcd: false,
+  usesOled: false,
   variables: [],
   usesSerial: false,
 };
@@ -99,13 +126,112 @@ const BLANK_WORKSPACE_STATE: Record<string, unknown> = {
   },
 };
 
-type AppView = 'landing' | 'dashboard' | 'editor';
+type AppView = 'landing' | 'dashboard' | 'editor' | 'circuit_lab';
+type HistoryOrigin = 'blocks' | 'simulator' | 'circuit_lab';
+
+interface GlobalHistorySnapshot {
+  workspaceState: Record<string, unknown>;
+  boardId: BoardId;
+  circuitParts: StudentPart[];
+  circuitWires: StudentWire[];
+  circuitBbCols: number;
+  label: string;
+  origin: HistoryOrigin;
+}
+
+interface GlobalHistoryStack {
+  past: GlobalHistorySnapshot[];
+  present: GlobalHistorySnapshot;
+  future: GlobalHistorySnapshot[];
+}
+
+const MAX_GLOBAL_HISTORY = 60;
+
+function loadInitialAppCircuit(): {
+  parts: StudentPart[];
+  wires: StudentWire[];
+  bbCols: number;
+} {
+  const draft = loadActiveCircuitDraft();
+  if (draft) {
+    return {
+      parts: draft.parts,
+      wires: draft.wires,
+      bbCols: Math.max(30, Math.min(60, draft.bbCols || 30)),
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(SANDBOX_CIRCUIT_STORAGE_KEY);
+    if (!raw) return { parts: [], wires: [], bbCols: 30 };
+    const parsed = JSON.parse(raw) as { parts?: StudentPart[]; wires?: StudentWire[] };
+    return {
+      parts: Array.isArray(parsed.parts) ? parsed.parts : [],
+      wires: Array.isArray(parsed.wires) ? parsed.wires : [],
+      bbCols: 30,
+    };
+  } catch {
+    return { parts: [], wires: [], bbCols: 30 };
+  }
+}
+
+function snapshotContentKey(snap: GlobalHistorySnapshot): string {
+  return JSON.stringify({
+    workspaceState: snap.workspaceState,
+    boardId: snap.boardId,
+    circuitParts: snap.circuitParts,
+    circuitWires: snap.circuitWires,
+    circuitBbCols: snap.circuitBbCols,
+  });
+}
 
 function TinkerBlocksStudio() {
   const [view, setView] = useState<AppView>('landing');
+  const viewRef = useRef<AppView>(view);
+  viewRef.current = view;
+
   const [selectedBoard, setSelectedBoard] = useState<BoardId>('uno-hc05');
+  const [studioMode, setStudioMode] = useState<'blocks' | 'simulator'>('blocks');
+  const studioModeRef = useRef<'blocks' | 'simulator'>(studioMode);
+  studioModeRef.current = studioMode;
+
+  const [simAutoStartSignal, setSimAutoStartSignal] = useState(0);
+  const [simInitialWorkbenchMode, setSimInitialWorkbenchMode] = useState<'autowire' | 'build'>(
+    'autowire',
+  );
+  const [forceBuildModeNonce, setForceBuildModeNonce] = useState(0);
   const [rightTab, setRightTab] = useState<'code' | 'tutor'>('code');
-  const [mobileStage, setMobileStage] = useState<'hardware' | 'blocks' | 'inspector'>('blocks');
+  const [mobileBlocksPane, setMobileBlocksPane] = useState<'blocks' | 'inspector'>('blocks');
+  const [activeBuildCircuit, setActiveBuildCircuit] = useState<SavedCircuit | null>(null);
+  const [activeBuildCircuitNonce, setActiveBuildCircuitNonce] = useState(0);
+
+  // Lifted canonical 3D Build Mode circuit state (persists seamlessly across view switches & Undo/Redo)
+  const initialAppCircuit = useMemo(() => loadInitialAppCircuit(), []);
+  const [circuitParts, setCircuitParts] = useState<StudentPart[]>(initialAppCircuit.parts);
+  const [circuitWires, setCircuitWires] = useState<StudentWire[]>(initialAppCircuit.wires);
+  const [circuitBbCols, setCircuitBbCols] = useState<number>(initialAppCircuit.bbCols);
+
+  const controlledCircuit = useMemo(
+    () => ({
+      parts: circuitParts,
+      wires: circuitWires,
+      bbCols: circuitBbCols,
+    }),
+    [circuitParts, circuitWires, circuitBbCols],
+  );
+
+  useEffect(() => {
+    if (studioMode !== 'blocks') return;
+    const timer = window.setTimeout(() => {
+      window.dispatchEvent(new Event('resize'));
+    }, 35);
+    return () => window.clearTimeout(timer);
+  }, [studioMode]);
+
+  const handleLaunchSimulator = useCallback(() => {
+    setSimInitialWorkbenchMode('autowire');
+    setStudioMode('simulator');
+    setSimAutoStartSignal((n) => n + 1);
+  }, []);
 
   // Inline editable project title + Saved status
   const [projectTitle, setProjectTitle] = useState('Blinking LED');
@@ -119,6 +245,7 @@ function TinkerBlocksStudio() {
     version: number;
     state: Record<string, unknown>;
     clearHistory?: boolean;
+    preserveViewport?: boolean;
   }>({
     version: 1,
     state: STARTER_PROJECTS[0].workspaceState,
@@ -128,6 +255,140 @@ function TinkerBlocksStudio() {
   const [programAst, setProgramAst] = useState<ProgramAst>(EMPTY_AST);
   const [cppCode, setCppCode] = useState<string>('');
   const autoSaveTimerRef = useRef<number | null>(null);
+
+  // Unified Global Undo/Redo History Stack (Blockly workspace + 3D Circuit edits + Board switches)
+  const isRestoringHistoryRef = useRef<boolean>(false);
+  const restoreReleaseTimerRef = useRef<number | null>(null);
+  const [globalHistory, setGlobalHistory] = useState<GlobalHistoryStack>(() => ({
+    past: [],
+    present: {
+      workspaceState: STARTER_PROJECTS[0].workspaceState,
+      boardId: 'uno-hc05',
+      circuitParts: initialAppCircuit.parts,
+      circuitWires: initialAppCircuit.wires,
+      circuitBbCols: initialAppCircuit.bbCols,
+      label: 'Initial State',
+      origin: 'blocks',
+    },
+    future: [],
+  }));
+  const globalHistoryRef = useRef<GlobalHistoryStack>(globalHistory);
+  globalHistoryRef.current = globalHistory;
+
+  const commitGlobalHistory = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          GlobalHistorySnapshot,
+          'workspaceState' | 'boardId' | 'circuitParts' | 'circuitWires' | 'circuitBbCols'
+        >
+      >,
+      label: string,
+      origin: HistoryOrigin,
+    ) => {
+      if (isRestoringHistoryRef.current) return;
+      const curr = globalHistoryRef.current;
+      const nextPresent: GlobalHistorySnapshot = {
+        ...curr.present,
+        ...patch,
+        label,
+        origin,
+      };
+      if (snapshotContentKey(nextPresent) === snapshotContentKey(curr.present)) {
+        return;
+      }
+      const nextStack: GlobalHistoryStack = {
+        past: [...curr.past.slice(-(MAX_GLOBAL_HISTORY - 1)), curr.present],
+        present: nextPresent,
+        future: [],
+      };
+      globalHistoryRef.current = nextStack;
+      setGlobalHistory(nextStack);
+    },
+    [],
+  );
+
+  const resetGlobalHistory = useCallback(
+    (
+      patch: Partial<
+        Pick<
+          GlobalHistorySnapshot,
+          'workspaceState' | 'boardId' | 'circuitParts' | 'circuitWires' | 'circuitBbCols'
+        >
+      >,
+      origin: HistoryOrigin = 'blocks',
+    ) => {
+      const curr = globalHistoryRef.current.present;
+      const fresh: GlobalHistoryStack = {
+        past: [],
+        present: {
+          ...curr,
+          ...patch,
+          label: 'Initial State',
+          origin,
+        },
+        future: [],
+      };
+      globalHistoryRef.current = fresh;
+      setGlobalHistory(fresh);
+    },
+    [],
+  );
+
+  const handleGlobalWorkspaceSnapshot = useCallback(
+    (state: Record<string, unknown>, label: string) => {
+      commitGlobalHistory({ workspaceState: state }, label, 'blocks');
+    },
+    [commitGlobalHistory],
+  );
+
+  const handleGlobalCircuitChange = useCallback(
+    (
+      next: { parts: StudentPart[]; wires: StudentWire[]; bbCols: number },
+      label: string,
+      recordHistory = true,
+    ) => {
+      setCircuitParts(next.parts);
+      setCircuitWires(next.wires);
+      setCircuitBbCols(next.bbCols);
+      if (recordHistory) {
+        const origin: HistoryOrigin =
+          viewRef.current === 'circuit_lab' ? 'circuit_lab' : 'simulator';
+        commitGlobalHistory(
+          {
+            circuitParts: next.parts,
+            circuitWires: next.wires,
+            circuitBbCols: next.bbCols,
+          },
+          label,
+          origin,
+        );
+      }
+    },
+    [commitGlobalHistory],
+  );
+
+  const handleBoardSelectionChange = useCallback(
+    (nextBoard: BoardId) => {
+      if (nextBoard === globalHistoryRef.current.present.boardId) {
+        setSelectedBoard(nextBoard);
+        return;
+      }
+      setSelectedBoard(nextBoard);
+      const origin: HistoryOrigin =
+        viewRef.current === 'circuit_lab'
+          ? 'circuit_lab'
+          : studioModeRef.current === 'simulator'
+            ? 'simulator'
+            : 'blocks';
+      commitGlobalHistory(
+        { boardId: nextBoard },
+        `Switch Board (${BOARD_PROFILES[nextBoard].shortLabel})`,
+        origin,
+      );
+    },
+    [commitGlobalHistory],
+  );
 
   const compiledHex = useMemo(() => compileAstToAtmega328pHex(programAst), [programAst]);
 
@@ -169,11 +430,21 @@ function TinkerBlocksStudio() {
   const [authBusy, setAuthBusy] = useState(false);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudProjects, setCloudProjects] = useState<SavedProject[]>([]);
+  const [cloudCircuits, setCloudCircuits] = useState<SavedCircuit[]>([]);
+  const [localCircuits, setLocalCircuits] = useState<SavedCircuit[]>(() => loadLocalCircuits());
   const [localProjects, setLocalProjects] = useState<SavedProject[]>(() =>
     loadLocalProjects(),
   );
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const isGuestSessionRef = useRef(false);
+
+  const mergedDashboardCircuits = useMemo(() => {
+    if (!user) return localCircuits;
+    return [
+      ...cloudCircuits,
+      ...localCircuits.filter((lc) => !cloudCircuits.some((cc) => cc.id === lc.id)),
+    ];
+  }, [user, cloudCircuits, localCircuits]);
 
   const getCurrentWorkspaceJson = useCallback((): Record<string, unknown> => {
     const ws = workspaceRef.current;
@@ -182,6 +453,25 @@ function TinkerBlocksStudio() {
     }
     return workspaceLoadSignal.state;
   }, [workspaceLoadSignal.state]);
+
+  const [authErrorModal, setAuthErrorModal] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    retryLabel?: string;
+    onRetry?: () => void;
+  }>({ open: false, title: '', message: '' });
+
+  const showAuthDbError = useCallback((err: unknown, onRetry?: () => void, retryLabel?: string) => {
+    const formatted = formatFirebaseUserError(err);
+    setAuthErrorModal({
+      open: true,
+      title: formatted.title,
+      message: formatted.message,
+      onRetry,
+      retryLabel,
+    });
+  }, []);
 
   const persistActiveWorkspace = useCallback(
     async (titleOverride?: string, forceCreateCloud = false) => {
@@ -205,6 +495,13 @@ function TinkerBlocksStudio() {
           } catch (err) {
             console.error('Cloud save failed:', err);
             setSaveStatus('unsaved');
+            if (forceCreateCloud) {
+              showAuthDbError(
+                err,
+                () => void persistActiveWorkspace(titleOverride, true),
+                'Retry Save',
+              );
+            }
             return;
           }
         }
@@ -228,6 +525,7 @@ function TinkerBlocksStudio() {
       getCurrentWorkspaceJson,
       projectTitle,
       selectedBoard,
+      showAuthDbError,
       user,
     ],
   );
@@ -256,6 +554,7 @@ function TinkerBlocksStudio() {
   useEffect(() => {
     return () => {
       if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      if (restoreReleaseTimerRef.current) window.clearTimeout(restoreReleaseTimerRef.current);
     };
   }, []);
 
@@ -271,6 +570,10 @@ function TinkerBlocksStudio() {
       state: starter.workspaceState,
       clearHistory: true,
     }));
+    resetGlobalHistory(
+      { workspaceState: starter.workspaceState, boardId: starter.recommendedBoard },
+      'blocks',
+    );
     setTemplatesOpen(false);
   };
 
@@ -297,25 +600,34 @@ function TinkerBlocksStudio() {
         isGuestSessionRef.current = false;
         void ensureUserAccount(firebaseUser).catch((err) => {
           console.error('Could not sync user account:', err);
+          showAuthDbError(err, () => {
+            void ensureUserAccount(firebaseUser).catch((retryErr) => showAuthDbError(retryErr));
+          });
         });
         setView((prev) => (prev === 'landing' ? 'dashboard' : prev));
       } else {
         setActiveCloudId(undefined);
         setCloudProjects([]);
-        setView((prev) => (isGuestSessionRef.current && prev === 'editor' ? 'editor' : 'landing'));
+        setCloudCircuits([]);
+        setView((prev) =>
+          prev === 'circuit_lab' || (isGuestSessionRef.current && prev === 'editor')
+            ? prev
+            : 'landing',
+        );
       }
     });
     return () => unsub();
-  }, []);
+  }, [showAuthDbError]);
 
   useEffect(() => {
     if (!authReady || !user) {
       setCloudProjects([]);
+      setCloudCircuits([]);
       setCloudLoading(false);
       return;
     }
     setCloudLoading(true);
-    const unsub = subscribeCloudProjects(
+    const unsubProjects = subscribeCloudProjects(
       user.uid,
       (projects) => {
         setCloudProjects(projects);
@@ -324,10 +636,25 @@ function TinkerBlocksStudio() {
       (err) => {
         console.error('Cloud projects sync error:', err);
         setCloudLoading(false);
+        showAuthDbError(err, () => {
+          void ensureUserAccount(user).catch((retryErr) => showAuthDbError(retryErr));
+        }, 'Retry Sync');
       },
     );
-    return () => unsub();
-  }, [authReady, user]);
+    const unsubCircuits = subscribeCloudCircuits(
+      user.uid,
+      (circuits) => {
+        setCloudCircuits(circuits);
+      },
+      (err) => {
+        console.error('Cloud circuits sync error:', err);
+      },
+    );
+    return () => {
+      unsubProjects();
+      unsubCircuits();
+    };
+  }, [authReady, user, showAuthDbError]);
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -336,12 +663,7 @@ function TinkerBlocksStudio() {
       isGuestSessionRef.current = false;
       setView('dashboard');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In was cancelled.';
-      setBtErrorModal({
-        open: true,
-        title: 'Google Sign-In Notice',
-        message: msg,
-      });
+      showAuthDbError(err, () => void handleGoogleSignIn(), 'Retry Sign-In');
     } finally {
       setAuthBusy(false);
     }
@@ -369,28 +691,150 @@ function TinkerBlocksStudio() {
       state: starter.workspaceState,
       clearHistory: true,
     }));
+    resetGlobalHistory(
+      { workspaceState: starter.workspaceState, boardId: starter.recommendedBoard },
+      'blocks',
+    );
     setView('editor');
+  };
+
+  // Standalone 3D Circuit Lab Navigation & Cloud Circuit CRUD
+  const handleOpenCircuitLab = (circuit?: SavedCircuit) => {
+    setLocalCircuits(loadLocalCircuits());
+    if (circuit) {
+      const nextBoard =
+        circuit.boardId && BOARD_PROFILES[circuit.boardId] ? circuit.boardId : selectedBoard;
+      const nextCols = Math.max(30, Math.min(60, circuit.bbCols || 30));
+      setSelectedBoard(nextBoard);
+      setCircuitParts(circuit.parts);
+      setCircuitWires(circuit.wires);
+      setCircuitBbCols(nextCols);
+      setActiveBuildCircuit(circuit);
+      setActiveBuildCircuitNonce((n) => n + 1);
+      resetGlobalHistory(
+        {
+          boardId: nextBoard,
+          circuitParts: circuit.parts,
+          circuitWires: circuit.wires,
+          circuitBbCols: nextCols,
+        },
+        'circuit_lab',
+      );
+    }
+    setView('circuit_lab');
+  };
+
+  const handleOpenCircuitInCoder = (circuit: {
+    id: string | null;
+    name: string;
+    boardId: BoardId;
+    bbCols: number;
+    parts: StudentPart[];
+    wires: StudentWire[];
+  }) => {
+    if (!user) {
+      isGuestSessionRef.current = true;
+    }
+    const nextBoard =
+      circuit.boardId && BOARD_PROFILES[circuit.boardId] ? circuit.boardId : selectedBoard;
+    const nextCols = Math.max(30, Math.min(60, circuit.bbCols || 30));
+    setSelectedBoard(nextBoard);
+    setCircuitParts(circuit.parts);
+    setCircuitWires(circuit.wires);
+    setCircuitBbCols(nextCols);
+    setActiveBuildCircuit({
+      id: circuit.id ?? `draft_${Date.now()}`,
+      name: circuit.name,
+      boardId: nextBoard,
+      bbCols: nextCols,
+      parts: circuit.parts,
+      wires: circuit.wires,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      source: user ? 'cloud' : 'local',
+    });
+    setActiveBuildCircuitNonce((n) => n + 1);
+    setStudioMode('blocks');
+    setView('editor');
+  };
+
+  const handleSaveCloudCircuitAction = useCallback(
+    async (input: {
+      id?: string;
+      name: string;
+      boardId: BoardId;
+      bbCols: number;
+      parts: StudentPart[];
+      wires: StudentWire[];
+    }): Promise<string> => {
+      if (!user) throw new Error('Sign in to save to cloud');
+      return saveCloudCircuit(user, input);
+    },
+    [user],
+  );
+
+  const handleRenameCloudCircuitAction = useCallback(
+    async (id: string, newName: string) => {
+      if (!user) return;
+      await renameCloudCircuit(user, id, newName);
+    },
+    [user],
+  );
+
+  const handleDeleteCloudCircuitAction = useCallback(
+    async (id: string) => {
+      if (!user) return;
+      await deleteCloudCircuit(user, id);
+    },
+    [user],
+  );
+
+  const handleDashboardRenameCircuit = async (ckt: SavedCircuit, newName: string) => {
+    if (ckt.source === 'cloud' && user) {
+      try {
+        await renameCloudCircuit(user, ckt.id, newName);
+      } catch (err) {
+        showAuthDbError(err, () => void handleDashboardRenameCircuit(ckt, newName));
+      }
+    } else {
+      setLocalCircuits(renameLocalCircuit(ckt.id, newName));
+    }
+  };
+
+  const handleDashboardDeleteCircuit = async (ckt: SavedCircuit) => {
+    if (ckt.source === 'cloud' && user) {
+      try {
+        await deleteCloudCircuit(user, ckt.id);
+      } catch (err) {
+        showAuthDbError(err, () => void handleDashboardDeleteCircuit(ckt));
+      }
+    } else {
+      setLocalCircuits(deleteLocalCircuit(ckt.id));
+    }
   };
 
   // Dashboard Actions
   const handleDashboardNewProject = (starterId?: string) => {
     const starter = starterId ? STARTER_PROJECTS.find((s) => s.id === starterId) : undefined;
-    setSelectedBoard(starter?.recommendedBoard ?? 'uno-hc05');
+    const nextBoard = starter?.recommendedBoard ?? 'uno-hc05';
+    const nextWorkspace = starter ? starter.workspaceState : BLANK_WORKSPACE_STATE;
+    setSelectedBoard(nextBoard);
     setProjectTitle(starter?.name ?? 'Untitled Arduino Project');
     setActiveCloudId(undefined);
     setSaveStatus('unsaved');
     setWorkspaceLoadSignal((prev) => ({
       version: prev.version + 1,
-      state: starter ? starter.workspaceState : BLANK_WORKSPACE_STATE,
+      state: nextWorkspace,
       clearHistory: true,
     }));
+    resetGlobalHistory({ workspaceState: nextWorkspace, boardId: nextBoard }, 'blocks');
     setView('editor');
   };
 
   const handleDashboardOpenProject = (proj: SavedProject) => {
-    if (proj.boardId && BOARD_PROFILES[proj.boardId]) {
-      setSelectedBoard(proj.boardId);
-    }
+    const nextBoard =
+      proj.boardId && BOARD_PROFILES[proj.boardId] ? proj.boardId : selectedBoard;
+    setSelectedBoard(nextBoard);
     setProjectTitle(proj.name);
     if (proj.source === 'cloud') {
       setActiveCloudId(proj.id);
@@ -404,32 +848,49 @@ function TinkerBlocksStudio() {
       state: proj.workspaceState,
       clearHistory: true,
     }));
+    resetGlobalHistory({ workspaceState: proj.workspaceState, boardId: nextBoard }, 'blocks');
     setView('editor');
   };
 
   const handleRenameCloudProject = async (projectId: string, newName: string) => {
     if (!user) return;
-    await renameCloudProject(user, projectId, newName);
+    try {
+      await renameCloudProject(user, projectId, newName);
+    } catch (err) {
+      showAuthDbError(err, () => void handleRenameCloudProject(projectId, newName));
+    }
   };
 
   const handleDuplicateCloudProject = async (proj: SavedProject) => {
     if (!user) return;
-    await duplicateCloudProject(user, proj);
+    try {
+      await duplicateCloudProject(user, proj);
+    } catch (err) {
+      showAuthDbError(err, () => void handleDuplicateCloudProject(proj));
+    }
   };
 
   const handleDeleteCloudProjectById = async (projectId: string) => {
     if (!user) return;
-    await deleteCloudProject(user, projectId);
-    if (activeCloudId === projectId) {
-      setActiveCloudId(undefined);
+    try {
+      await deleteCloudProject(user, projectId);
+      if (activeCloudId === projectId) {
+        setActiveCloudId(undefined);
+      }
+    } catch (err) {
+      showAuthDbError(err, () => void handleDeleteCloudProjectById(projectId));
     }
   };
 
   const handleBulkDeleteCloud = async (projectIds: string[]) => {
     if (!user) return;
-    await bulkDeleteCloudProjects(user, projectIds);
-    if (activeCloudId && projectIds.includes(activeCloudId)) {
-      setActiveCloudId(undefined);
+    try {
+      await bulkDeleteCloudProjects(user, projectIds);
+      if (activeCloudId && projectIds.includes(activeCloudId)) {
+        setActiveCloudId(undefined);
+      }
+    } catch (err) {
+      showAuthDbError(err, () => void handleBulkDeleteCloud(projectIds));
     }
   };
 
@@ -448,21 +909,31 @@ function TinkerBlocksStudio() {
     setLocalProjects(loadLocalProjects());
 
     if (user) {
-      const cloudId = await saveCloudProject(user, {
-        id: activeCloudId,
-        name: cleanName,
-        boardId: selectedBoard,
-        workspaceJson: rawState,
-      });
-      setActiveCloudId(cloudId);
+      try {
+        const cloudId = await saveCloudProject(user, {
+          id: activeCloudId,
+          name: cleanName,
+          boardId: selectedBoard,
+          workspaceJson: rawState,
+        });
+        setActiveCloudId(cloudId);
+      } catch (err) {
+        setSaveStatus('unsaved');
+        showAuthDbError(err, () => void handleSaveProjectFromModal(name), 'Retry Save');
+        return;
+      }
     }
     setSaveStatus('saved');
   };
 
   const handleDeleteSavedProjectFromModal = async (proj: SavedProject) => {
     if (proj.source === 'cloud' && user) {
-      await deleteCloudProject(user, proj.id);
-      if (activeCloudId === proj.id) setActiveCloudId(undefined);
+      try {
+        await deleteCloudProject(user, proj.id);
+        if (activeCloudId === proj.id) setActiveCloudId(undefined);
+      } catch (err) {
+        showAuthDbError(err, () => void handleDeleteSavedProjectFromModal(proj));
+      }
     } else {
       setLocalProjects(deleteLocalProject(proj.id));
     }
@@ -578,6 +1049,166 @@ function TinkerBlocksStudio() {
     }
   };
 
+  const applyGlobalSnapshot = useCallback(
+    (
+      targetSnap: GlobalHistorySnapshot,
+      previousSnap: GlobalHistorySnapshot,
+      actionOrigin: HistoryOrigin,
+      direction: 'undo' | 'redo',
+    ) => {
+      isRestoringHistoryRef.current = true;
+      if (restoreReleaseTimerRef.current) {
+        window.clearTimeout(restoreReleaseTimerRef.current);
+      }
+
+      setSelectedBoard(targetSnap.boardId);
+      setCircuitParts(targetSnap.circuitParts);
+      setCircuitWires(targetSnap.circuitWires);
+      setCircuitBbCols(targetSnap.circuitBbCols);
+
+      const workspaceChanged =
+        JSON.stringify(targetSnap.workspaceState) !==
+        JSON.stringify(previousSnap.workspaceState);
+      if (workspaceChanged) {
+        setWorkspaceLoadSignal((prev) => ({
+          version: prev.version + 1,
+          state: targetSnap.workspaceState,
+          preserveViewport: true,
+        }));
+      }
+
+      // Auto-switch view so the user immediately sees the reverted/reapplied change
+      if (actionOrigin === 'blocks') {
+        if (viewRef.current === 'circuit_lab') {
+          if (!user) isGuestSessionRef.current = true;
+          setView('editor');
+        }
+        setStudioMode('blocks');
+      } else if (actionOrigin === 'simulator' || actionOrigin === 'circuit_lab') {
+        if (viewRef.current === 'editor') {
+          setSimInitialWorkbenchMode('build');
+          setStudioMode('simulator');
+          setForceBuildModeNonce((n) => n + 1);
+        }
+      }
+
+      if (direction === 'undo') {
+        soundEffects.playDisconnect();
+      } else {
+        soundEffects.playConnect();
+      }
+
+      restoreReleaseTimerRef.current = window.setTimeout(() => {
+        isRestoringHistoryRef.current = false;
+      }, 140);
+    },
+    [user],
+  );
+
+  const handleGlobalUndo = useCallback(() => {
+    const curr = globalHistoryRef.current;
+    if (curr.past.length === 0) return;
+    const previous = curr.past[curr.past.length - 1];
+    const revertedAction = curr.present;
+    const nextStack: GlobalHistoryStack = {
+      past: curr.past.slice(0, -1),
+      present: previous,
+      future: [revertedAction, ...curr.future].slice(0, MAX_GLOBAL_HISTORY),
+    };
+    globalHistoryRef.current = nextStack;
+    setGlobalHistory(nextStack);
+    applyGlobalSnapshot(previous, revertedAction, revertedAction.origin, 'undo');
+  }, [applyGlobalSnapshot]);
+
+  const handleGlobalRedo = useCallback(() => {
+    const curr = globalHistoryRef.current;
+    if (curr.future.length === 0) return;
+    const next = curr.future[0];
+    const nextStack: GlobalHistoryStack = {
+      past: [...curr.past, curr.present].slice(-MAX_GLOBAL_HISTORY),
+      present: next,
+      future: curr.future.slice(1),
+    };
+    globalHistoryRef.current = nextStack;
+    setGlobalHistory(nextStack);
+    applyGlobalSnapshot(next, curr.present, next.origin, 'redo');
+  }, [applyGlobalSnapshot]);
+
+  const canGlobalUndo = globalHistory.past.length > 0;
+  const canGlobalRedo = globalHistory.future.length > 0;
+  const globalUndoLabel = canGlobalUndo ? globalHistory.present.label : undefined;
+  const globalRedoLabel = canGlobalRedo ? globalHistory.future[0].label : undefined;
+
+  const blocklyGlobalHistoryBridge = useMemo(
+    () => ({
+      canUndo: canGlobalUndo,
+      canRedo: canGlobalRedo,
+      undoLabel: globalUndoLabel,
+      redoLabel: globalRedoLabel,
+      onUndo: handleGlobalUndo,
+      onRedo: handleGlobalRedo,
+      onCommitSnapshot: handleGlobalWorkspaceSnapshot,
+    }),
+    [
+      canGlobalUndo,
+      canGlobalRedo,
+      globalUndoLabel,
+      globalRedoLabel,
+      handleGlobalUndo,
+      handleGlobalRedo,
+      handleGlobalWorkspaceSnapshot,
+    ],
+  );
+
+  // Global Keyboard Shortcuts (Ctrl/Cmd+Z for Undo, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z for Redo)
+  useEffect(() => {
+    if (view !== 'editor' && view !== 'circuit_lab') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        wiringOpen ||
+        projectModalOpen ||
+        uploadModal.open ||
+        authErrorModal.open ||
+        btErrorModal.open
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const isMod = e.metaKey || e.ctrlKey;
+      if (!isMod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleGlobalUndo();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleGlobalRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    view,
+    wiringOpen,
+    projectModalOpen,
+    uploadModal.open,
+    authErrorModal.open,
+    btErrorModal.open,
+    handleGlobalUndo,
+    handleGlobalRedo,
+  ]);
+
   const boardProfile = BOARD_PROFILES[selectedBoard];
 
   // VIEW 1: Landing Page (when signed out)
@@ -588,6 +1219,15 @@ function TinkerBlocksStudio() {
           authBusy={authBusy}
           onSignInWithGoogle={handleGoogleSignIn}
           onEnterGuestMode={handleEnterGuestMode}
+          onOpenCircuitLab={() => handleOpenCircuitLab()}
+        />
+        <AuthErrorModal
+          isOpen={authErrorModal.open}
+          title={authErrorModal.title}
+          message={authErrorModal.message}
+          onClose={() => setAuthErrorModal({ open: false, title: '', message: '' })}
+          onRetry={authErrorModal.onRetry}
+          retryLabel={authErrorModal.retryLabel}
         />
         <BluetoothErrorModal
           isOpen={btErrorModal.open}
@@ -601,21 +1241,155 @@ function TinkerBlocksStudio() {
     );
   }
 
-  // VIEW 2: My Projects Dashboard (after signing in)
+  // VIEW 2: My Projects & Saved Circuits Dashboard (after signing in)
   if (view === 'dashboard' && user) {
     return (
-      <ProjectsDashboard
-        user={user}
-        projects={cloudProjects}
-        loading={cloudLoading}
-        onSignOut={handleSignOut}
-        onNewProject={handleDashboardNewProject}
-        onOpenProject={handleDashboardOpenProject}
-        onRenameProject={handleRenameCloudProject}
-        onDuplicateProject={handleDuplicateCloudProject}
-        onDeleteProject={handleDeleteCloudProjectById}
-        onBulkDeleteProjects={handleBulkDeleteCloud}
-      />
+      <>
+        <ProjectsDashboard
+          user={user}
+          projects={cloudProjects}
+          circuits={mergedDashboardCircuits}
+          loading={cloudLoading}
+          onSignOut={handleSignOut}
+          onNewProject={handleDashboardNewProject}
+          onOpenProject={handleDashboardOpenProject}
+          onRenameProject={handleRenameCloudProject}
+          onDuplicateProject={handleDuplicateCloudProject}
+          onDeleteProject={handleDeleteCloudProjectById}
+          onBulkDeleteProjects={handleBulkDeleteCloud}
+          onOpenCircuitLab={handleOpenCircuitLab}
+          onOpenCircuitInCoder={handleOpenCircuitInCoder}
+          onRenameCircuit={handleDashboardRenameCircuit}
+          onDeleteCircuit={handleDashboardDeleteCircuit}
+        />
+        <AuthErrorModal
+          isOpen={authErrorModal.open}
+          title={authErrorModal.title}
+          message={authErrorModal.message}
+          onClose={() => setAuthErrorModal({ open: false, title: '', message: '' })}
+          onRetry={authErrorModal.onRetry}
+          retryLabel={authErrorModal.retryLabel}
+        />
+      </>
+    );
+  }
+
+  // VIEW 2B: Standalone 3D Circuit Lab (accessible directly outside Coding Studio)
+  if (view === 'circuit_lab') {
+    return (
+      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#141E26] text-white">
+        <header className="h-[52px] shrink-0 bg-[#005F6B] border-b border-[#004650] px-4 sm:px-5 flex items-center justify-between gap-3 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setLocalCircuits(loadLocalCircuits());
+                setView(user ? 'dashboard' : 'landing');
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>{user ? 'Dashboard' : 'Home'}</span>
+            </button>
+
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-[6px] bg-[#00878F] border border-white/20 flex items-center justify-center text-white shrink-0">
+                <Box className="w-4 h-4" />
+              </div>
+              <span className="font-display text-sm font-bold tracking-tight text-white truncate">
+                TinkerBlocks 3D Circuit Lab
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Global Undo / Redo */}
+            <div className="inline-flex items-center rounded-[6px] bg-[#004E58] border border-white/15 overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={handleGlobalUndo}
+                disabled={!canGlobalUndo}
+                title={globalUndoLabel ? `Undo: ${globalUndoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                aria-label={globalUndoLabel ? `Undo ${globalUndoLabel}` : 'Undo'}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Undo</span>
+              </button>
+              <div className="w-px h-4 bg-white/20" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={handleGlobalRedo}
+                disabled={!canGlobalRedo}
+                title={globalRedoLabel ? `Redo: ${globalRedoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                aria-label={globalRedoLabel ? `Redo ${globalRedoLabel}` : 'Redo'}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Redo</span>
+              </button>
+            </div>
+
+            <select
+              aria-label="Select 3D Microcontroller Board"
+              value={selectedBoard}
+              onChange={(e) => handleBoardSelectionChange(e.target.value as BoardId)}
+              className="px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer"
+            >
+              <option value="uno-hc05" className="text-[#0F172A] bg-white">
+                Arduino Uno
+              </option>
+              <option value="nano" className="text-[#0F172A] bg-white">
+                Arduino Nano
+              </option>
+              <option value="esp32-ble" className="text-[#0F172A] bg-white">
+                ESP32 DevKit
+              </option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) isGuestSessionRef.current = true;
+                setStudioMode('blocks');
+                setView('editor');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>Open in Blocks Coder</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 min-h-0">
+          <VirtualCircuit
+            ast={EMPTY_AST}
+            boardId={selectedBoard}
+            onBoardChange={handleBoardSelectionChange}
+            standaloneBuildMode
+            onSerialLog={handleAppendSerialLog}
+            onBackToBlocks={() => {
+              if (!user) isGuestSessionRef.current = true;
+              setStudioMode('blocks');
+              setView('editor');
+            }}
+            user={user}
+            cloudCircuits={cloudCircuits}
+            onSaveCloudCircuit={user ? handleSaveCloudCircuitAction : undefined}
+            onRenameCloudCircuit={user ? handleRenameCloudCircuitAction : undefined}
+            onDeleteCloudCircuit={user ? handleDeleteCloudCircuitAction : undefined}
+            initialCircuit={activeBuildCircuit}
+            initialCircuitNonce={activeBuildCircuitNonce}
+            onOpenInBlocksCoder={handleOpenCircuitInCoder}
+            controlledCircuit={controlledCircuit}
+            onCircuitChange={handleGlobalCircuitChange}
+            globalCanUndo={canGlobalUndo}
+            onGlobalUndo={handleGlobalUndo}
+            forceBuildModeNonce={forceBuildModeNonce}
+          />
+        </main>
+      </div>
     );
   }
 
@@ -770,15 +1544,89 @@ function TinkerBlocksStudio() {
           <button
             type="button"
             onClick={() => setWiringOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Cable className="w-3.5 h-3.5 text-[#34D399]" />
-            <span>Wiring</span>
+            <span className="hidden xl:inline">Wiring</span>
+          </button>
+
+          {/* Global Undo / Redo across Blocks & 3D Circuit */}
+          <div className="inline-flex items-center rounded-[6px] bg-[#004E58] border border-white/15 overflow-hidden shrink-0">
+            <button
+              type="button"
+              onClick={handleGlobalUndo}
+              disabled={!canGlobalUndo}
+              title={globalUndoLabel ? `Undo: ${globalUndoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+              aria-label={globalUndoLabel ? `Undo ${globalUndoLabel}` : 'Undo'}
+              className="inline-flex items-center justify-center p-1.5 text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <div className="w-px h-4 bg-white/20" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={handleGlobalRedo}
+              disabled={!canGlobalRedo}
+              title={globalRedoLabel ? `Redo: ${globalRedoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+              aria-label={globalRedoLabel ? `Redo ${globalRedoLabel}` : 'Redo'}
+              className="inline-flex items-center justify-center p-1.5 text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Center Zone: Prominent Segmented Toggle (Blocks & Code vs. 3D Simulator) */}
+        <div
+          role="tablist"
+          aria-label="Workspace mode"
+          className="inline-flex items-center p-0.5 rounded-[8px] bg-[#00414A] border border-white/20 shrink-0 shadow-xs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioMode === 'blocks'}
+            onClick={() => setStudioMode('blocks')}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              studioMode === 'blocks'
+                ? 'bg-white text-[#005F6B] shadow-xs'
+                : 'text-white/80 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Blocks &amp; Code</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioMode === 'simulator'}
+            onClick={() => setStudioMode('simulator')}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              studioMode === 'simulator'
+                ? 'bg-white text-[#005F6B] shadow-xs'
+                : 'text-white/80 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Box className="w-3.5 h-3.5" />
+            <span>3D Simulator</span>
           </button>
         </div>
 
-        {/* Right Zone: Compact Board Selector + Connect + Bold Upload (Generous Right Padding) */}
-        <div className="flex items-center gap-2 shrink-0 pr-1">
+        {/* Right Zone: Simulate Quick-Jump + Board Selector + Connect + Upload */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pr-1">
+          {studioMode === 'blocks' && (
+            <button
+              type="button"
+              onClick={handleLaunchSimulator}
+              title="Open 3D Simulator and run sketch"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Simulate</span>
+              <Play className="w-3 h-3 fill-current" />
+            </button>
+          )}
+
           <label className="sr-only" htmlFor="board-selector">
             Select Arduino Board
           </label>
@@ -791,9 +1639,9 @@ function TinkerBlocksStudio() {
                 await disconnectHardware(connection);
                 setConnection(null);
               }
-              setSelectedBoard(nextBoard);
+              handleBoardSelectionChange(nextBoard);
             }}
-            className="px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer whitespace-nowrap"
+            className="hidden md:block px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer whitespace-nowrap"
           >
             <option value="uno-hc05" className="text-[#0F172A] bg-white">
               Arduino Uno · HC-05
@@ -810,7 +1658,7 @@ function TinkerBlocksStudio() {
             type="button"
             onClick={() => void handleConnectBluetooth()}
             disabled={isConnecting}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               connection
                 ? 'bg-[#059669] border-[#34D399] text-white hover:bg-[#047857]'
                 : 'bg-[#004E58] border-white/20 text-white hover:bg-[#00444D]'
@@ -832,7 +1680,7 @@ function TinkerBlocksStudio() {
           <button
             type="button"
             onClick={() => void runUpload()}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Upload</span>
@@ -840,73 +1688,63 @@ function TinkerBlocksStudio() {
         </div>
       </header>
 
-      {/* Mobile / Tablet Pane Switcher (< lg) */}
-      <div className="lg:hidden shrink-0 grid grid-cols-3 gap-1.5 px-3 py-1.5 bg-white border-b border-[#CBD5E1]">
-        <button
-          type="button"
-          onClick={() => setMobileStage('hardware')}
-          className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
-            mobileStage === 'hardware'
-              ? 'bg-[#005F6B] border-[#005F6B] text-white'
-              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
-          }`}
-        >
-          Hardware
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileStage('blocks')}
-          className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
-            mobileStage === 'blocks'
-              ? 'bg-[#005F6B] border-[#005F6B] text-white'
-              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
-          }`}
-        >
-          Blocks
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileStage('inspector')}
-          className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
-            mobileStage === 'inspector'
-              ? 'bg-[#005F6B] border-[#005F6B] text-white'
-              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
-          }`}
-        >
-          Code &amp; AI
-        </button>
-      </div>
+      {/* Mobile / Tablet Pane Switcher in Blocks & Code Mode (< lg) */}
+      {studioMode === 'blocks' && (
+        <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1.5 px-3 py-1.5 bg-white border-b border-[#CBD5E1]">
+          <button
+            type="button"
+            onClick={() => setMobileBlocksPane('blocks')}
+            className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
+              mobileBlocksPane === 'blocks'
+                ? 'bg-[#005F6B] border-[#005F6B] text-white'
+                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
+            }`}
+          >
+            Blocks Canvas
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileBlocksPane('inspector')}
+            className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
+              mobileBlocksPane === 'inspector'
+                ? 'bg-[#005F6B] border-[#005F6B] text-white'
+                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
+            }`}
+          >
+            C++ Code &amp; AI
+          </button>
+        </div>
+      )}
 
-      {/* 2. Three-Column Workbench Layout (Zero Overlapping Elements) */}
-      <main className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Left Pane (324px — Interactive Hardware Bench) */}
-        <section
-          aria-label="Interactive Hardware Bench"
-          className={`lg:w-[324px] lg:shrink-0 h-full min-h-0 border-r border-[#CBD5E1] ${
-            mobileStage === 'hardware' ? 'flex-1 lg:flex-none' : 'hidden lg:block'
-          }`}
-        >
-          <VirtualCircuit ast={programAst} onSerialLog={handleAppendSerialLog} />
-        </section>
-
-        {/* Center Pane (Fluid — Category Rail + Dotted Blockly Canvas) */}
+      {/* 2. Dedicated Full-Size Workspace Modes */}
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
+        {/* Mode 1 — Blocks & Code (Default: ~70% Blockly Canvas + ~30% C++ / AI Inspector) */}
         <section
           aria-label="Visual Blockly Canvas"
-          className={`flex-1 min-w-0 h-full min-h-0 ${
-            mobileStage === 'blocks' ? 'block' : 'hidden lg:block'
+          className={`h-full min-h-0 min-w-0 lg:w-[70%] lg:flex-1 ${
+            studioMode === 'blocks'
+              ? mobileBlocksPane === 'blocks'
+                ? 'block flex-1'
+                : 'hidden lg:block'
+              : 'hidden'
           }`}
         >
           <BlocklyEditor
             workspaceLoadSignal={workspaceLoadSignal}
             onWorkspaceChange={handleWorkspaceChange}
+            isActive={studioMode === 'blocks'}
+            globalHistory={blocklyGlobalHistoryBridge}
           />
         </section>
 
-        {/* Right Pane (360px — Tabbed C++ / AI Tutor Inspector + Serial & Build Drawer) */}
         <aside
           aria-label="Code and AI Inspector"
-          className={`lg:w-[360px] lg:shrink-0 h-full min-h-0 border-l border-[#CBD5E1] flex flex-col bg-white ${
-            mobileStage === 'inspector' ? 'flex-1 lg:flex-none' : 'hidden lg:flex'
+          className={`h-full min-h-0 border-l border-[#CBD5E1] flex-col bg-white lg:w-[30%] lg:min-w-[330px] lg:max-w-[460px] lg:shrink-0 ${
+            studioMode === 'blocks'
+              ? mobileBlocksPane === 'inspector'
+                ? 'flex flex-1 lg:flex-none'
+                : 'hidden lg:flex'
+              : 'hidden'
           }`}
         >
           {/* Top Tabs: C++ Code | AI Tutor */}
@@ -959,6 +1797,47 @@ function TinkerBlocksStudio() {
             onSendSerial={(text) => handleAppendSerialLog('RX', text)}
           />
         </aside>
+
+        {/* Mode 2 — Full-Screen 3D Hardware Simulator (w-full h-full below header) */}
+        {studioMode === 'simulator' && (
+          <section
+            aria-label="3D Hardware Simulator"
+            className="w-full h-full min-h-0 flex-1"
+          >
+            <VirtualCircuit
+              ast={programAst}
+              boardId={selectedBoard}
+              onBoardChange={handleBoardSelectionChange}
+              initialWorkbenchMode={simInitialWorkbenchMode}
+              onSerialLog={handleAppendSerialLog}
+              autoStartSignal={simAutoStartSignal}
+              onBackToBlocks={() => setStudioMode('blocks')}
+              onLoadWorkspaceState={(state, title) => {
+                setProjectTitle(title);
+                setActiveCloudId(undefined);
+                setSaveStatus(user ? 'unsaved' : 'saved');
+                setWorkspaceLoadSignal((prev) => ({
+                  version: prev.version + 1,
+                  state,
+                  clearHistory: true,
+                }));
+                commitGlobalHistory({ workspaceState: state }, `Load Sketch "${title}"`, 'blocks');
+              }}
+              user={user}
+              cloudCircuits={cloudCircuits}
+              onSaveCloudCircuit={user ? handleSaveCloudCircuitAction : undefined}
+              onRenameCloudCircuit={user ? handleRenameCloudCircuitAction : undefined}
+              onDeleteCloudCircuit={user ? handleDeleteCloudCircuitAction : undefined}
+              initialCircuit={activeBuildCircuit}
+              initialCircuitNonce={activeBuildCircuitNonce}
+              controlledCircuit={controlledCircuit}
+              onCircuitChange={handleGlobalCircuitChange}
+              globalCanUndo={canGlobalUndo}
+              onGlobalUndo={handleGlobalUndo}
+              forceBuildModeNonce={forceBuildModeNonce}
+            />
+          </section>
+        )}
       </main>
 
       {/* Modals */}
@@ -991,6 +1870,15 @@ function TinkerBlocksStudio() {
         byteSize={compiledHex.byteSize}
         onClose={() => setUploadModal({ open: false, progress: null, error: null })}
         onRetry={() => void runUpload()}
+      />
+
+      <AuthErrorModal
+        isOpen={authErrorModal.open}
+        title={authErrorModal.title}
+        message={authErrorModal.message}
+        onClose={() => setAuthErrorModal({ open: false, title: '', message: '' })}
+        onRetry={authErrorModal.onRetry}
+        retryLabel={authErrorModal.retryLabel}
       />
 
       <BluetoothErrorModal

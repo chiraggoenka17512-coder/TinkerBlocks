@@ -16,6 +16,8 @@ import {
   Repeat,
   Calculator,
   Terminal,
+  Monitor,
+  Workflow,
 } from 'lucide-react';
 import {
   getFullCategoryToolboxConfig,
@@ -27,13 +29,26 @@ import {
 } from '../arduino/blocks';
 import { soundEffects } from '../utils/soundEffects';
 
+export interface GlobalHistoryBridge {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel?: string;
+  redoLabel?: string;
+  onUndo: () => void;
+  onRedo: () => void;
+  onCommitSnapshot: (state: Record<string, unknown>, label: string) => void;
+}
+
 interface BlocklyEditorProps {
   workspaceLoadSignal: {
     version: number;
     state: Record<string, unknown>;
     clearHistory?: boolean;
+    preserveViewport?: boolean;
   };
   onWorkspaceChange: (workspace: Blockly.WorkspaceSvg) => void;
+  isActive?: boolean;
+  globalHistory?: GlobalHistoryBridge;
 }
 
 interface HistoryStack {
@@ -50,6 +65,8 @@ function getCategoryIcon(id: ToolboxCategoryMeta['id']) {
       return Lightbulb;
     case 'inputs':
       return Radio;
+    case 'displays':
+      return Monitor;
     case 'sound':
       return Music;
     case 'motors':
@@ -60,20 +77,27 @@ function getCategoryIcon(id: ToolboxCategoryMeta['id']) {
       return Calculator;
     case 'variables':
       return Terminal;
+    case 'functions':
+      return Workflow;
   }
 }
 
 export function BlocklyEditor({
   workspaceLoadSignal,
   onWorkspaceChange,
+  isActive = true,
+  globalHistory,
 }: BlocklyEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const isRestoringRef = useRef<boolean>(false);
   const isDraggingRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
+  const pendingLabelRef = useRef<string>('Edit Blocks');
   const onWorkspaceChangeRef = useRef(onWorkspaceChange);
   onWorkspaceChangeRef.current = onWorkspaceChange;
+  const globalHistoryRef = useRef(globalHistory);
+  globalHistoryRef.current = globalHistory;
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEffects.isEnabled());
   const [activeCategory, setActiveCategory] = useState<ToolboxCategoryId | null>('basics');
@@ -88,22 +112,33 @@ export function BlocklyEditor({
 
   const searchResults = useMemo(() => searchToolboxBlocks(searchQuery), [searchQuery]);
 
-  const commitSnapshot = useCallback((ws: Blockly.WorkspaceSvg, clearFuture = true) => {
-    const nextState = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
-    const nextJson = JSON.stringify(nextState);
-    const curr = historyRef.current;
-    if (curr.present && JSON.stringify(curr.present) === nextJson) {
-      return;
-    }
+  const commitSnapshot = useCallback(
+    (ws: Blockly.WorkspaceSvg, label?: string, clearFuture = true) => {
+      const nextState = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
+      const actionLabel = label ?? pendingLabelRef.current ?? 'Edit Blocks';
+      pendingLabelRef.current = 'Edit Blocks';
 
-    const nextHistory: HistoryStack = {
-      past: curr.present ? [...curr.past.slice(-39), curr.present] : curr.past,
-      present: nextState,
-      future: clearFuture ? [] : curr.future,
-    };
-    historyRef.current = nextHistory;
-    setHistory(nextHistory);
-  }, []);
+      if (globalHistoryRef.current) {
+        globalHistoryRef.current.onCommitSnapshot(nextState, actionLabel);
+        return;
+      }
+
+      const nextJson = JSON.stringify(nextState);
+      const curr = historyRef.current;
+      if (curr.present && JSON.stringify(curr.present) === nextJson) {
+        return;
+      }
+
+      const nextHistory: HistoryStack = {
+        past: curr.present ? [...curr.past.slice(-39), curr.present] : curr.past,
+        present: nextState,
+        future: clearFuture ? [] : curr.future,
+      };
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
+    },
+    [],
+  );
 
   const applySnapshot = useCallback((snapshot: Record<string, unknown>) => {
     const ws = workspaceRef.current;
@@ -303,6 +338,16 @@ export function BlocklyEditor({
         event.type === Blockly.Events.BLOCK_CHANGE ||
         event.type === Blockly.Events.BLOCK_MOVE
       ) {
+        if (event.type === Blockly.Events.BLOCK_DELETE) {
+          pendingLabelRef.current = 'Delete Block';
+        } else if (event.type === Blockly.Events.BLOCK_CREATE) {
+          pendingLabelRef.current = 'Add Block';
+        } else if (event.type === Blockly.Events.BLOCK_CHANGE) {
+          pendingLabelRef.current = 'Update Block Value';
+        } else if (event.type === Blockly.Events.BLOCK_MOVE) {
+          pendingLabelRef.current = 'Move Block';
+        }
+
         if (!isDraggingRef.current) {
           if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
           debounceTimerRef.current = window.setTimeout(() => {
@@ -333,7 +378,7 @@ export function BlocklyEditor({
     };
   }, [commitSnapshot]);
 
-  // Load workspace state when starter or saved project changes
+  // Load workspace state when starter, saved project, or global undo/redo changes
   useEffect(() => {
     const ws = workspaceRef.current;
     if (!ws) return;
@@ -344,35 +389,40 @@ export function BlocklyEditor({
       ws.clear();
       Blockly.serialization.workspaces.load(workspaceLoadSignal.state, ws);
       Blockly.Events.enable();
-      ws.setScale(0.88);
-      ws.scroll(0, 0);
+      if (!workspaceLoadSignal.preserveViewport) {
+        ws.setScale(0.88);
+        ws.scroll(0, 0);
+      }
       Blockly.svgResize(ws);
       onWorkspaceChangeRef.current(ws);
 
-      const savedSnapshot = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
-      if (workspaceLoadSignal.clearHistory) {
-        const fresh: HistoryStack = { past: [], present: savedSnapshot, future: [] };
-        historyRef.current = fresh;
-        setHistory(fresh);
-      } else {
-        const curr = historyRef.current;
-        const nextHistory: HistoryStack = {
-          past: curr.present ? [...curr.past.slice(-39), curr.present] : curr.past,
-          present: savedSnapshot,
-          future: [],
-        };
-        historyRef.current = nextHistory;
-        setHistory(nextHistory);
+      if (!globalHistoryRef.current) {
+        const savedSnapshot = Blockly.serialization.workspaces.save(ws) as Record<string, unknown>;
+        if (workspaceLoadSignal.clearHistory) {
+          const fresh: HistoryStack = { past: [], present: savedSnapshot, future: [] };
+          historyRef.current = fresh;
+          setHistory(fresh);
+        } else {
+          const curr = historyRef.current;
+          const nextHistory: HistoryStack = {
+            past: curr.present ? [...curr.past.slice(-39), curr.present] : curr.past,
+            present: savedSnapshot,
+            future: [],
+          };
+          historyRef.current = nextHistory;
+          setHistory(nextHistory);
+        }
       }
     } finally {
       window.setTimeout(() => {
         isRestoringRef.current = false;
-      }, 60);
+      }, 70);
     }
   }, [workspaceLoadSignal]);
 
-  // Keyboard shortcuts for Undo / Redo
+  // Keyboard shortcuts for Undo / Redo (only when uncontrolled; App handles global shortcuts)
   useEffect(() => {
+    if (!isActive || globalHistory) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
@@ -393,7 +443,7 @@ export function BlocklyEditor({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [isActive, globalHistory, handleUndo, handleRedo]);
 
   const isSearching = searchQuery.trim().length > 0;
 
@@ -477,9 +527,13 @@ export function BlocklyEditor({
         <div className="absolute top-2.5 right-2.5 z-20 flex items-center bg-white border border-[#CBD5E1] rounded-[6px] shadow-2xs overflow-hidden">
           <button
             type="button"
-            onClick={handleUndo}
-            disabled={history.past.length === 0}
-            title="Undo (Ctrl+Z)"
+            onClick={globalHistory ? globalHistory.onUndo : handleUndo}
+            disabled={globalHistory ? !globalHistory.canUndo : history.past.length === 0}
+            title={
+              globalHistory?.undoLabel
+                ? `Undo: ${globalHistory.undoLabel} (Ctrl+Z)`
+                : 'Undo (Ctrl+Z)'
+            }
             aria-label="Undo"
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1E293B] hover:bg-[#F1F5F9] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
           >
@@ -491,9 +545,13 @@ export function BlocklyEditor({
 
           <button
             type="button"
-            onClick={handleRedo}
-            disabled={history.future.length === 0}
-            title="Redo (Ctrl+Y)"
+            onClick={globalHistory ? globalHistory.onRedo : handleRedo}
+            disabled={globalHistory ? !globalHistory.canRedo : history.future.length === 0}
+            title={
+              globalHistory?.redoLabel
+                ? `Redo: ${globalHistory.redoLabel} (Ctrl+Y)`
+                : 'Redo (Ctrl+Y)'
+            }
             aria-label="Redo"
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1E293B] hover:bg-[#F1F5F9] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
           >

@@ -18,8 +18,19 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isProjectOwnerDoc(data) {
+      return isSignedIn() && (
+        ('userId' in data && data.userId == request.auth.uid) ||
+        ('ownerUid' in data && data.ownerUid == request.auth.uid)
+      );
     }
 
     function isValidUserAccount(data) {
@@ -42,14 +53,35 @@ service cloud.firestore {
 
     function isValidArduinoProject(data, userId) {
       return data.keys().hasAll(['name', 'boardId', 'workspaceJson', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'boardId', 'workspaceJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'userId', 'name', 'boardId', 'workspaceJson', 'createdAt', 'updatedAt'])
         && (!('id' in data) || isValidId(data.id))
         && (!('ownerUid' in data) || data.ownerUid == userId)
+        && (!('userId' in data) || data.userId == userId)
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 80
         && data.boardId in ['uno-hc05', 'nano', 'esp32-ble']
         && isValidWorkspaceJson(data.workspaceJson)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedCircuit(data, userId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'boardId', 'bbCols', 'parts', 'wires', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'boardId', 'bbCols', 'parts', 'wires', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.ownerUid == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.boardId in ['uno-hc05', 'nano', 'esp32-ble']
+        && data.bbCols is int
+        && data.bbCols >= 30
+        && data.bbCols <= 60
+        && data.parts is list
+        && data.parts.size() <= 60
+        && data.wires is list
+        && data.wires.size() <= 120
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -66,11 +98,11 @@ service cloud.firestore {
       allow update: if isValidId(userId)
         && isOwner(userId)
         && isValidUserAccount(incoming())
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
+        && (!('uid' in existing()) || incoming().uid == existing().uid)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
-      allow delete: if false;
+        && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt', 'email', 'photoURL']);
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       match /projects/{projectId} {
         allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
@@ -85,11 +117,56 @@ service cloud.firestore {
           && isValidId(projectId)
           && isOwner(userId)
           && isValidArduinoProject(incoming(), userId)
-          && incoming().createdAt == existing().createdAt
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && (!('ownerUid' in existing()) || !('ownerUid' in incoming()) || incoming().ownerUid == existing().ownerUid)
+          && (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId)
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'boardId', 'workspaceJson', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['id', 'ownerUid', 'userId', 'name', 'boardId', 'workspaceJson', 'workspaceState', 'createdAt', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId);
       }
+
+      match /circuits/{circuitId} {
+        allow get: if isValidId(userId) && isValidId(circuitId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(circuitId)
+          && isOwner(userId)
+          && isValidSavedCircuit(incoming(), userId)
+          && incoming().id == circuitId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(circuitId)
+          && isOwner(userId)
+          && isValidSavedCircuit(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'boardId', 'bbCols', 'parts', 'wires', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(circuitId) && isOwner(userId);
+      }
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isProjectOwnerDoc(existing());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(projectId)
+        && isSignedIn()
+        && isValidArduinoProject(incoming(), request.auth.uid)
+        && isProjectOwnerDoc(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isProjectOwnerDoc(existing())
+        && isValidArduinoProject(incoming(), request.auth.uid)
+        && isProjectOwnerDoc(incoming())
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('ownerUid' in existing()) || !('ownerUid' in incoming()) || incoming().ownerUid == existing().ownerUid)
+        && (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'boardId', 'workspaceJson', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isProjectOwnerDoc(existing());
     }
   }
 }

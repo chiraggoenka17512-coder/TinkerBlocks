@@ -546,9 +546,29 @@ export function compileAstToAtmega328pHex(ast: ProgramAst): CompiledAvrResult {
         break;
       }
 
+      case 'ldr_read':
+        emitAnalogRead8BitIntoR22(expr.pin);
+        break;
+
+      case 'constrain':
+        emitNumericIntoR22(expr.value, fallback);
+        break;
+
+      case 'math_abs':
+        emitNumericIntoR22(expr.value, fallback);
+        break;
+
+      case 'dht_read':
+      case 'millis':
+        asm.ldi(22, 25);
+        break;
+
       case 'number':
       default: {
-        const val = Math.max(0, Math.min(255, Math.round(expr.value ?? fallback)));
+        const val =
+          expr.kind === 'number'
+            ? Math.max(0, Math.min(255, Math.round(expr.value)))
+            : Math.max(0, Math.min(255, Math.round(fallback)));
         asm.ldi(22, val);
         break;
       }
@@ -563,7 +583,10 @@ export function compileAstToAtmega328pHex(ast: ProgramAst): CompiledAvrResult {
         }
         return;
 
-      case 'button_pressed': {
+      case 'button_pressed':
+      case 'button_debounced':
+      case 'button_edge':
+      case 'slideswitch_on': {
         const hw = getPinHardware(cond.pin);
         asm.sbic(hw.pinIo, hw.bit);
         asm.rjmp(falseLabel);
@@ -809,6 +832,69 @@ export function compileAstToAtmega328pHex(ast: ProgramAst): CompiledAvrResult {
           asm.label(endLbl);
           break;
         }
+
+        case 'led_blink': {
+          const hw = getPinHardware(stmt.pin);
+          const count =
+            stmt.times.kind === 'number'
+              ? Math.max(1, Math.min(10, Math.round(stmt.times.value)))
+              : 3;
+          const ms =
+            stmt.intervalSec.kind === 'number'
+              ? Math.max(50, Math.round(stmt.intervalSec.value * 1000))
+              : 250;
+          for (let i = 0; i < count; i++) {
+            asm.sbi(hw.portIo, hw.bit);
+            emitDelayMs(ms);
+            asm.cbi(hw.portIo, hw.bit);
+            emitDelayMs(ms);
+          }
+          break;
+        }
+
+        case 'led_fade': {
+          const to = stmt.toVal.kind === 'number' ? stmt.toVal.value : 255;
+          emitPwmWrite(stmt.pin, to);
+          break;
+        }
+
+        case 'while_loop': {
+          const uid = nextUid();
+          const startLbl = `whl_start_${uid}`;
+          const endLbl = `whl_end_${uid}`;
+          asm.label(startLbl);
+          emitConditionBranchOnFalse(stmt.condition, endLbl);
+          emitStatementList(stmt.body, repeatDepth + 1);
+          asm.rjmp(startLbl);
+          asm.label(endLbl);
+          break;
+        }
+
+        case 'wait_until': {
+          const uid = nextUid();
+          const waitLbl = `wuntil_${uid}`;
+          asm.label(waitLbl);
+          emitConditionBranchOnFalse(stmt.condition, waitLbl);
+          break;
+        }
+
+        case 'fn_call': {
+          const fnBody = ast.functions[stmt.name];
+          if (fnBody && repeatDepth < 3) {
+            emitStatementList(fnBody, repeatDepth + 1);
+          }
+          break;
+        }
+
+        case 'buzzer_melody':
+        case 'lcd_clear':
+        case 'lcd_print':
+        case 'oled_clear':
+        case 'oled_text':
+        case 'oled_shape':
+        case 'sevenseg_digit':
+          asm.nop();
+          break;
       }
     }
   };
