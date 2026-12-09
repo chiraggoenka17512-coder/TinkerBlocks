@@ -10,6 +10,8 @@ import {
 } from './socketRegistry';
 import { createContactShadowTexture } from './workbenchScene';
 
+export type UnoR4Variant = 'wifi' | 'minima';
+
 export interface UnoModelHandle {
   group: THREE.Group;
   resetHitMesh: THREE.Mesh;
@@ -24,8 +26,35 @@ export interface UnoModelHandle {
 }
 
 const _targetColor = new THREE.Color();
+const _matrixColor = new THREE.Color();
 
-function createUnoPcbTextures(maxAnisotropy: number): {
+// 12x8 LED Matrix bitmaps for Arduino UNO R4 WiFi
+const R4_HEART_BITMAP: readonly string[] = [
+  '............',
+  '..##....##..',
+  '.####..####.',
+  '.##########.',
+  '..########..',
+  '...######...',
+  '....####....',
+  '.....##.....',
+];
+
+const R4_TEXT_BITMAP: readonly string[] = [
+  '............',
+  '.####...##..',
+  '.#...#.#.#..',
+  '.####.#..#..',
+  '.#..#.#####.',
+  '.#...#...#..',
+  '.#...#...#..',
+  '............',
+];
+
+function createUnoR4PcbTextures(
+  maxAnisotropy: number,
+  variant: UnoR4Variant,
+): {
   albedoMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
@@ -46,11 +75,17 @@ function createUnoPcbTextures(maxAnisotropy: number): {
   const pz = (z: number) => ((z + UNO_D / 2) / UNO_D) * TEX_H;
   const sc = TEX_W / UNO_W;
 
-  // Deep Ocean Teal Solder Mask (#024954) for crisp white silkscreen contrast
+  // Authentic Arduino UNO R4 Deep Signature Teal Solder Mask
   const pcbGrad = ctx.createLinearGradient(0, 0, TEX_W, TEX_H);
-  pcbGrad.addColorStop(0, '#02535F');
-  pcbGrad.addColorStop(0.5, '#024954');
-  pcbGrad.addColorStop(1, '#013B44');
+  if (variant === 'wifi') {
+    pcbGrad.addColorStop(0, '#00616B');
+    pcbGrad.addColorStop(0.5, '#00545E');
+    pcbGrad.addColorStop(1, '#00424B');
+  } else {
+    pcbGrad.addColorStop(0, '#006670');
+    pcbGrad.addColorStop(0.5, '#005963');
+    pcbGrad.addColorStop(1, '#00464F');
+  }
   ctx.fillStyle = pcbGrad;
   ctx.fillRect(0, 0, TEX_W, TEX_H);
 
@@ -62,10 +97,10 @@ function createUnoPcbTextures(maxAnisotropy: number): {
   btx.fillStyle = '#505050';
   btx.fillRect(0, 0, TEX_W, TEX_H);
 
-  const drawTrace = (pts: [number, number][], widthCm = 0.04) => {
+  const drawTrace = (pts: [number, number][], widthCm = 0.036) => {
     if (pts.length < 2) return;
     ctx.save();
-    ctx.strokeStyle = 'rgba(22, 163, 178, 0.42)';
+    ctx.strokeStyle = 'rgba(26, 174, 188, 0.42)';
     ctx.lineWidth = widthCm * sc;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -87,61 +122,71 @@ function createUnoPcbTextures(maxAnisotropy: number): {
     btx.restore();
   };
 
-  for (let i = 0; i < 14; i++) {
-    const icX = -0.9 + i * PITCH;
+  // Modern Renesas RA4M1 fanout traces to digital, analog, USB-C, and buck power stage
+  for (let i = 0; i < 12; i++) {
+    const icX = -0.78 + i * 0.085;
     const topPinX = i < 6 ? -0.635 + i * PITCH : 1.04 + (i - 6) * PITCH;
     drawTrace(
       [
-        [icX, 0.26],
-        [icX, -0.35 - (i % 4) * 0.14],
-        [topPinX, -1.35],
+        [icX, 0.16],
+        [icX, -0.35 - (i % 4) * 0.12],
+        [topPinX, -1.38],
         [topPinX, -2.28],
       ],
-      0.036,
+      0.032,
     );
   }
   for (let i = 0; i < 6; i++) {
-    const icX = 1.15 + i * PITCH;
+    const icX = -0.1 + i * 0.095;
     const anaX = 1.3 + i * PITCH;
     drawTrace(
       [
-        [icX, 1.18],
-        [icX, 1.62 + (i % 3) * 0.08],
+        [icX, 1.24],
+        [icX, 1.56 + (i % 3) * 0.07],
         [anaX, 1.92],
         [anaX, 2.28],
       ],
-      0.036,
+      0.032,
     );
   }
+  // USB-C differential pair to RA4M1 / ESP32-S3
   drawTrace(
     [
-      [-2.35, -1.18],
-      [-1.8, -1.18],
-      [-1.55, -0.75],
-      [-0.65, -0.75],
-      [-0.65, 0.26],
-    ],
-    0.048,
-  );
-  drawTrace(
-    [
-      [-2.1, 1.58],
-      [-0.3, 1.58],
-      [-0.1, 1.95],
-      [-0.1, 2.28],
-    ],
-    0.065,
-  );
-  drawTrace(
-    [
-      [-0.635, -2.28],
-      [-0.635, -1.65],
-      [-0.08, -1.4],
+      [-2.55, -1.24],
+      [-1.7, -1.24],
+      [-1.2, -0.75],
+      [-0.78, 0.25],
     ],
     0.04,
   );
+  drawTrace(
+    [
+      [-2.55, -1.12],
+      [-1.62, -1.12],
+      [-1.12, -0.65],
+      [-0.7, 0.3],
+    ],
+    0.04,
+  );
+  // 6-24V Barrel to buck power stage
+  drawTrace(
+    [
+      [-2.15, 1.58],
+      [-1.64, 1.58],
+      [-1.64, 1.18],
+      [-0.85, 1.18],
+      [-0.6, 1.95],
+      [-0.1, 2.28],
+    ],
+    0.06,
+  );
 
-  const drawVia = (x: number, z: number, outerR = 0.06, innerR = 0.025) => {
+  // Subtle decorative R4 wave lines on right-side silkscreen area
+  ctx.strokeStyle = 'rgba(234, 239, 245, 0.14)';
+  ctx.lineWidth = 0.018 * sc;
+  ctx.strokeRect(px(-3.32), pz(-2.54), 6.42 * sc, 5.08 * sc);
+
+  const drawVia = (x: number, z: number, outerR = 0.055, innerR = 0.022) => {
     ctx.beginPath();
     ctx.arc(px(x), pz(z), outerR * sc, 0, Math.PI * 2);
     ctx.fillStyle = '#D4AF37';
@@ -164,12 +209,14 @@ function createUnoPcbTextures(maxAnisotropy: number): {
     [0.2, -1.55],
     [0.85, -1.45],
     [1.45, -1.55],
-    [1.95, 1.65],
+    [2.15, 1.65],
     [-0.45, 1.7],
-    [-1.15, 0.3],
-    [2.6, 0.85],
+    [-1.15, 0.4],
+    [2.58, 0.85],
+    [-1.1, 1.68],
   ].forEach(([vx, vz]) => drawVia(vx, vz));
 
+  // Mounting hole rings
   [
     [-2.03, -2.18],
     [3.02, -1.85],
@@ -235,30 +282,69 @@ function createUnoPcbTextures(maxAnisotropy: number): {
   ctx.font = `700 ${Math.round(0.102 * sc)}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText('ANALOG IN', px(1.94), pz(1.5));
 
+  // Authentic UNO R4 Logo & Inverted R4 Badge
   ctx.textAlign = 'left';
-  ctx.font = `800 ${Math.round(0.32 * sc)}px "Outfit", sans-serif`;
-  ctx.fillText('UNO', px(0.65), pz(-0.58));
+  ctx.font = `800 ${Math.round(0.3 * sc)}px "Outfit", sans-serif`;
+  ctx.fillText('UNO', px(0.32), pz(-0.82));
 
-  ctx.lineWidth = 0.045 * sc;
-  ctx.strokeRect(px(-0.22), pz(-0.76), 0.72 * sc, 0.34 * sc);
-  ctx.font = `800 ${Math.round(0.15 * sc)}px "Outfit", sans-serif`;
-  ctx.fillText('ARDUINO', px(-0.14), pz(-0.59));
-
-  ctx.font = `600 ${Math.round(0.095 * sc)}px "JetBrains Mono", monospace`;
-  ctx.fillStyle = 'rgba(234, 239, 245, 0.85)';
-  ctx.fillText('TINKERBLOCKS R3', px(0.66), pz(-0.34));
-
+  // Inverted white R4 badge (signature UNO R4 graphic)
+  const badgeW = variant === 'wifi' ? 0.92 : 1.08;
   ctx.fillStyle = '#EAEFF5';
-  ctx.font = `700 ${Math.round(0.115 * sc)}px "JetBrains Mono", monospace`;
-  ctx.fillText('L', px(0.18), pz(-1.28));
-  ctx.fillText('TX', px(-0.18), pz(-1.02));
-  ctx.fillText('RX', px(-0.18), pz(-0.76));
+  ctx.fillRect(px(1.16), pz(-0.99), badgeW * sc, 0.3 * sc);
+  ctx.fillStyle = '#00545E';
+  ctx.font = `800 ${Math.round(0.15 * sc)}px "Outfit", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    variant === 'wifi' ? 'R4 WiFi' : 'R4 MINIMA',
+    px(1.16 + badgeW / 2),
+    pz(-0.84),
+  );
+
+  // Arduino outline mark + RA4M1 subtitle
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#EAEFF5';
+  ctx.lineWidth = 0.035 * sc;
+  ctx.strokeRect(px(-0.66), pz(-0.98), 0.86 * sc, 0.28 * sc);
+  ctx.font = `800 ${Math.round(0.14 * sc)}px "Outfit", sans-serif`;
+  ctx.fillText('ARDUINO', px(-0.59), pz(-0.84));
+
+  ctx.font = `600 ${Math.round(0.088 * sc)}px "JetBrains Mono", monospace`;
+  ctx.fillStyle = 'rgba(234, 239, 245, 0.88)';
+  ctx.fillText('RA4M1 · 48MHz · 32-BIT', px(0.32), pz(-0.56));
+
+  // Component & Status Silkscreen Labels
+  ctx.fillStyle = '#EAEFF5';
+  ctx.font = `700 ${Math.round(0.105 * sc)}px "JetBrains Mono", monospace`;
+  ctx.fillText('L', px(0.14), pz(-1.32));
+  ctx.fillText('TX', px(-0.2), pz(-1.26));
+  ctx.fillText('RX', px(-0.54), pz(-1.26));
   ctx.fillText('ON', px(2.5), pz(-0.98));
   ctx.fillText('RESET', px(-2.65), pz(-1.66));
   ctx.fillText('ICSP', px(2.74), pz(-0.42));
+  ctx.fillText('USB-C', px(-2.55), pz(-0.58));
+  ctx.fillText('6-24V', px(-2.68), pz(0.95));
 
-  btx.font = `800 ${Math.round(0.32 * sc)}px "Outfit", sans-serif`;
-  btx.fillText('UNO', px(0.65), pz(-0.58));
+  if (variant === 'wifi') {
+    ctx.textAlign = 'center';
+    ctx.font = `700 ${Math.round(0.082 * sc)}px "JetBrains Mono", monospace`;
+    ctx.fillText('12×8 LED MATRIX', px(1.45), pz(1.24));
+    ctx.fillText('QWIIC', px(2.72), pz(1.44));
+    // Silkscreen border frame around the 12x8 LED matrix
+    ctx.strokeStyle = 'rgba(234, 239, 245, 0.65)';
+    ctx.lineWidth = 0.02 * sc;
+    ctx.strokeRect(px(1.45 - 1.18), pz(0.38 - 0.8), 2.36 * sc, 1.6 * sc);
+  } else {
+    ctx.textAlign = 'center';
+    ctx.font = `700 ${Math.round(0.088 * sc)}px "JetBrains Mono", monospace`;
+    ctx.fillText('SWD DEBUG', px(1.48), pz(1.04));
+    ctx.font = `800 ${Math.round(0.16 * sc)}px "Outfit", sans-serif`;
+    ctx.fillStyle = 'rgba(234, 239, 245, 0.35)';
+    ctx.fillText('MINIMA', px(1.48), pz(-0.14));
+  }
+
+  btx.textAlign = 'left';
+  btx.font = `800 ${Math.round(0.3 * sc)}px "Outfit", sans-serif`;
+  btx.fillText('UNO', px(0.32), pz(-0.82));
 
   const albedoMap = new THREE.CanvasTexture(colorCanvas);
   albedoMap.colorSpace = THREE.SRGBColorSpace;
@@ -277,32 +363,90 @@ function createUnoPcbTextures(maxAnisotropy: number): {
   return { albedoMap, bumpMap };
 }
 
-function createChipLabelTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createRa4m1ChipTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = '#181C22';
-  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
+  // Subtle chamfer frame
+  ctx.strokeStyle = '#252B35';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, 484, 484);
+
+  // Pin-1 recessed dot
   ctx.fillStyle = '#0B0E12';
   ctx.beginPath();
-  ctx.arc(0, 128, 48, -Math.PI / 2, Math.PI / 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(88, 184, 20, 0, Math.PI * 2);
+  ctx.arc(76, 76, 22, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '700 60px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#CBD5E1';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ATMEGA328P-PU', 530, 112);
+  ctx.font = '800 54px "Outfit", sans-serif';
+  ctx.fillText('RENESAS', 256, 195);
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '700 44px "JetBrains Mono", monospace';
+  ctx.fillText('RA4M1', 256, 270);
 
   ctx.fillStyle = '#64748B';
-  ctx.font = '600 36px "JetBrains Mono", monospace';
-  ctx.fillText('ATMEL · 35473D', 530, 184);
+  ctx.font = '600 28px "JetBrains Mono", monospace';
+  ctx.fillText('R7FA4M1AB · 48MHz', 256, 338);
+  ctx.fillText('ARM CORTEX-M4', 256, 386);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createEsp32S3ShieldTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 512);
+  grad.addColorStop(0, '#B2BCC9');
+  grad.addColorStop(0.5, '#96A0AF');
+  grad.addColorStop(1, '#7D8797');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle horizontal brushed lines
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let y = 0; y < 512; y += 4) ctx.fillRect(0, y, 512, 1);
+
+  ctx.strokeStyle = '#626D7D';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(18, 18, 476, 476);
+
+  ctx.fillStyle = '#1E2734';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 54px "Outfit", sans-serif';
+  ctx.fillText('ESP32-S3', 256, 165);
+  ctx.font = '700 36px "JetBrains Mono", monospace';
+  ctx.fillText('MINI-1', 256, 232);
+  ctx.font = '600 28px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#334155';
+  ctx.fillText('Wi-Fi + BLE 5.0', 256, 302);
+
+  // Wi-Fi arc emblem
+  ctx.strokeStyle = '#1E2734';
+  ctx.lineWidth = 8;
+  [22, 42, 62].forEach((r) => {
+    ctx.beginPath();
+    ctx.arc(256, 420, r, -Math.PI * 0.78, -Math.PI * 0.22);
+    ctx.stroke();
+  });
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -335,14 +479,25 @@ function createBrushedMetalTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
+function createStadiumShape(width: number, height: number): THREE.Shape {
+  const r = Math.min(width, height) / 2;
+  const straight = Math.max(0.001, width / 2 - r);
+  const s = new THREE.Shape();
+  s.absarc(-straight, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+  s.absarc(straight, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  s.closePath();
+  return s;
+}
+
 export function createUnoModel3D(
   maxAnisotropy: number,
   track: <T extends { dispose: () => void }>(res: T) => T,
+  variant: UnoR4Variant = 'wifi',
 ): UnoModelHandle {
   const unoGroup = new THREE.Group();
   unoGroup.position.copy(UNO_POS);
 
-  // Soft contact shadow directly beneath the Uno PCB
+  // Soft contact shadow directly beneath the Uno R4 PCB
   const contactTex = track(createContactShadowTexture());
   const contactGeo = track(new THREE.PlaneGeometry(8.2, 6.6));
   const contactMat = track(
@@ -376,7 +531,7 @@ export function createUnoModel3D(
     unoGroup.add(foot);
   });
 
-  // Notched Uno R3 PCB Silhouette
+  // Notched Uno R4 PCB Silhouette (exact Arduino UNO form factor)
   const hw = UNO_W / 2;
   const hd = UNO_D / 2;
   const pcbShape = new THREE.Shape();
@@ -424,7 +579,7 @@ export function createUnoModel3D(
   uvAttr.needsUpdate = true;
   pcbGeo.computeVertexNormals();
 
-  const { albedoMap, bumpMap } = createUnoPcbTextures(maxAnisotropy);
+  const { albedoMap, bumpMap } = createUnoR4PcbTextures(maxAnisotropy, variant);
   track(albedoMap);
   track(bumpMap);
 
@@ -442,7 +597,7 @@ export function createUnoModel3D(
   );
   const pcbEdgeMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x024954,
+      color: 0x00545e,
       clearcoat: 0.5,
       clearcoatRoughness: 0.24,
       roughness: 0.36,
@@ -457,7 +612,7 @@ export function createUnoModel3D(
   pcbMesh.receiveShadow = true;
   unoGroup.add(pcbMesh);
 
-  // Satin Brushed-Steel USB-B Port (zero glare / never crosses bloom threshold)
+  // Shared calibrated PBR materials (safe under selective HDR bloom)
   const brushedRoughTex = track(createBrushedMetalTexture(maxAnisotropy));
   const usbMetalMat = track(
     new THREE.MeshStandardMaterial({
@@ -476,6 +631,9 @@ export function createUnoModel3D(
   const whitePlasticMat = track(
     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65, envMapIntensity: 0.3 }),
   );
+  const ivoryPlasticMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xe5e0d5, roughness: 0.55, envMapIntensity: 0.32 }),
+  );
   const goldMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xc99f3c,
@@ -484,31 +642,47 @@ export function createUnoModel3D(
       envMapIntensity: 0.55,
     }),
   );
+  const ferriteMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.72, metalness: 0.22 }),
+  );
 
-  const usbGroup = new THREE.Group();
-  usbGroup.position.set(-2.98, UNO_PCB_TOP_Y, -1.18);
-  unoGroup.add(usbGroup);
+  // Low-Profile Extruded Stadium USB-C Connector (Signature UNO R4 upgrade)
+  const usbCGroup = new THREE.Group();
+  usbCGroup.position.set(-3.04, UNO_PCB_TOP_Y, -1.18);
+  unoGroup.add(usbCGroup);
 
-  const usbBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.62, 1.08, 1.2)), usbMetalMat);
-  usbBody.position.set(0, 0.54, 0);
-  usbBody.castShadow = true;
-  usbBody.receiveShadow = true;
-  usbGroup.add(usbBody);
+  const usbcOuterGeo = track(
+    new THREE.ExtrudeGeometry(createStadiumShape(0.92, 0.34), {
+      depth: 0.94,
+      bevelEnabled: true,
+      bevelThickness: 0.018,
+      bevelSize: 0.016,
+      bevelSegments: 2,
+    }),
+  );
+  usbcOuterGeo.rotateY(Math.PI / 2);
+  const usbcShell = new THREE.Mesh(usbcOuterGeo, usbMetalMat);
+  usbcShell.position.set(-0.46, 0.18, 0);
+  usbcShell.castShadow = true;
+  usbcShell.receiveShadow = true;
+  usbCGroup.add(usbcShell);
 
-  const usbBezel = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 1.14, 1.26)), usbMetalMat);
-  usbBezel.position.set(-0.78, 0.54, 0);
-  usbBezel.castShadow = true;
-  usbGroup.add(usbBezel);
+  const usbcCavityGeo = track(
+    new THREE.ExtrudeGeometry(createStadiumShape(0.76, 0.22), {
+      depth: 0.16,
+      bevelEnabled: false,
+    }),
+  );
+  usbcCavityGeo.rotateY(Math.PI / 2);
+  const usbcCavity = new THREE.Mesh(usbcCavityGeo, darkPlasticMat);
+  usbcCavity.position.set(-0.5, 0.18, 0);
+  usbCGroup.add(usbcCavity);
 
-  const usbCavity = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.8, 0.88)), darkPlasticMat);
-  usbCavity.position.set(-0.8, 0.54, 0);
-  usbGroup.add(usbCavity);
+  const usbcTongue = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.05, 0.56)), darkPlasticMat);
+  usbcTongue.position.set(-0.44, 0.18, 0);
+  usbCGroup.add(usbcTongue);
 
-  const usbTongue = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.24, 0.44)), whitePlasticMat);
-  usbTongue.position.set(-0.77, 0.54, 0);
-  usbGroup.add(usbTongue);
-
-  // Black Barrel Power Jack
+  // Black 6-24V Barrel Power Jack
   const barrelGroup = new THREE.Group();
   barrelGroup.position.set(-2.85, UNO_PCB_TOP_Y, 1.58);
   unoGroup.add(barrelGroup);
@@ -516,8 +690,8 @@ export function createUnoModel3D(
   const barrelMat = track(
     new THREE.MeshStandardMaterial({ color: 0x151920, roughness: 0.7, metalness: 0.06 }),
   );
-  const barrelBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.42, 1.08, 0.9)), barrelMat);
-  barrelBody.position.set(0, 0.54, 0);
+  const barrelBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.42, 1.04, 0.9)), barrelMat);
+  barrelBody.position.set(0, 0.52, 0);
   barrelBody.castShadow = true;
   barrelBody.receiveShadow = true;
   barrelGroup.add(barrelBody);
@@ -525,34 +699,28 @@ export function createUnoModel3D(
   const barrelHoleGeo = track(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 20));
   barrelHoleGeo.rotateZ(Math.PI / 2);
   const barrelHole = new THREE.Mesh(barrelHoleGeo, darkPlasticMat);
-  barrelHole.position.set(-0.68, 0.54, 0);
+  barrelHole.position.set(-0.68, 0.52, 0);
   barrelGroup.add(barrelHole);
 
   const brassPinGeo = track(new THREE.CylinderGeometry(0.08, 0.08, 0.42, 20));
   brassPinGeo.rotateZ(Math.PI / 2);
   const barrelCenterPin = new THREE.Mesh(brassPinGeo, goldMat);
-  barrelCenterPin.position.set(-0.56, 0.54, 0);
+  barrelCenterPin.position.set(-0.56, 0.52, 0);
   barrelGroup.add(barrelCenterPin);
 
-  // ATmega328P-PU 28-Pin DIP IC + Socket + 28 Instanced Metallic Legs
-  const icGroup = new THREE.Group();
-  icGroup.position.set(0.75, UNO_PCB_TOP_Y, 0.72);
-  unoGroup.add(icGroup);
+  // Renesas RA4M1 32-bit ARM Cortex-M4 (LQFP-64 Package + 64 Instanced Gull-Wing Leads)
+  const mcuGroup = new THREE.Group();
+  mcuGroup.position.set(-0.32, UNO_PCB_TOP_Y, 0.72);
+  unoGroup.add(mcuGroup);
 
-  const socketMesh = new THREE.Mesh(track(new THREE.BoxGeometry(3.64, 0.22, 0.96)), darkPlasticMat);
-  socketMesh.position.set(0, 0.11, 0);
-  socketMesh.castShadow = true;
-  socketMesh.receiveShadow = true;
-  icGroup.add(socketMesh);
-
-  const chipLabelTex = track(createChipLabelTexture(maxAnisotropy));
+  const ra4m1Tex = track(createRa4m1ChipTexture(maxAnisotropy));
   const chipSideMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.85, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.82, metalness: 0.06 }),
   );
   const chipTopMat = track(
-    new THREE.MeshStandardMaterial({ map: chipLabelTex, roughness: 0.85, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ map: ra4m1Tex, roughness: 0.76, metalness: 0.06 }),
   );
-  const icBody = new THREE.Mesh(track(new THREE.BoxGeometry(3.48, 0.24, 0.74)), [
+  const mcuBody = new THREE.Mesh(track(new THREE.BoxGeometry(1.04, 0.14, 1.04)), [
     chipSideMat,
     chipSideMat,
     chipTopMat,
@@ -560,43 +728,224 @@ export function createUnoModel3D(
     chipSideMat,
     chipSideMat,
   ]);
-  icBody.position.set(0, 0.34, 0);
-  icBody.castShadow = true;
-  icBody.receiveShadow = true;
-  icGroup.add(icBody);
+  mcuBody.position.y = 0.085;
+  mcuBody.castShadow = true;
+  mcuBody.receiveShadow = true;
+  mcuGroup.add(mcuBody);
 
-  const legGeo = track(new THREE.BoxGeometry(0.08, 0.26, 0.12));
-  const legMat = track(
+  const qfpPinGeo = track(new THREE.BoxGeometry(0.032, 0.045, 0.11));
+  const qfpPinMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x8c96a3,
-      metalness: 0.6,
-      roughness: 0.45,
-      emissiveIntensity: 0,
+      color: 0x9aa4b2,
+      metalness: 0.65,
+      roughness: 0.4,
       envMapIntensity: 0.5,
     }),
   );
-  const legsInst = new THREE.InstancedMesh(legGeo, legMat, 28);
-  legsInst.castShadow = true;
-  legsInst.receiveShadow = true;
+  const qfpPinsInst = new THREE.InstancedMesh(qfpPinGeo, qfpPinMat, 64);
+  qfpPinsInst.castShadow = true;
+  qfpPinsInst.receiveShadow = true;
   const dummy = new THREE.Object3D();
-  let legIdx = 0;
-  for (let i = 0; i < 14; i++) {
-    const lx = -1.65 + i * PITCH;
-    dummy.position.set(lx, 0.19, -0.46);
-    dummy.rotation.set(0.25, 0, 0);
+  let pIdx = 0;
+  const pinsPerSide = 16;
+  const span = 0.88;
+  for (let i = 0; i < pinsPerSide; i++) {
+    const offset = -span / 2 + (i / (pinsPerSide - 1)) * span;
+    // North (-Z)
+    dummy.position.set(offset, 0.035, -0.56);
+    dummy.rotation.set(0.22, 0, 0);
     dummy.updateMatrix();
-    legsInst.setMatrixAt(legIdx++, dummy.matrix);
-
-    dummy.position.set(lx, 0.19, 0.46);
-    dummy.rotation.set(-0.25, 0, 0);
+    qfpPinsInst.setMatrixAt(pIdx++, dummy.matrix);
+    // South (+Z)
+    dummy.position.set(offset, 0.035, 0.56);
+    dummy.rotation.set(-0.22, 0, 0);
     dummy.updateMatrix();
-    legsInst.setMatrixAt(legIdx++, dummy.matrix);
+    qfpPinsInst.setMatrixAt(pIdx++, dummy.matrix);
+    // West (-X)
+    dummy.position.set(-0.56, 0.035, offset);
+    dummy.rotation.set(0, Math.PI / 2, 0.22);
+    dummy.updateMatrix();
+    qfpPinsInst.setMatrixAt(pIdx++, dummy.matrix);
+    // East (+X)
+    dummy.position.set(0.56, 0.035, offset);
+    dummy.rotation.set(0, Math.PI / 2, -0.22);
+    dummy.updateMatrix();
+    qfpPinsInst.setMatrixAt(pIdx++, dummy.matrix);
   }
-  legsInst.instanceMatrix.needsUpdate = true;
-  legsInst.computeBoundingSphere();
-  icGroup.add(legsInst);
+  qfpPinsInst.instanceMatrix.needsUpdate = true;
+  qfpPinsInst.computeBoundingSphere();
+  mcuGroup.add(qfpPinsInst);
 
-  // Recessed Female Pin Headers (32 sockets)
+  // Shielded Square SMD Buck Inductor + Compact Power Stage (replaces tall R3 caps)
+  const inductorBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.56, 0.3, 0.56)), ferriteMat);
+  inductorBody.position.set(-1.64, UNO_PCB_TOP_Y + 0.15, 1.16);
+  inductorBody.castShadow = true;
+  inductorBody.receiveShadow = true;
+  unoGroup.add(inductorBody);
+
+  const inductorCap = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.03, 0.42)), usbMetalMat);
+  inductorCap.position.set(-1.64, UNO_PCB_TOP_Y + 0.31, 1.16);
+  unoGroup.add(inductorCap);
+
+  const buckIc = new THREE.Mesh(track(new THREE.BoxGeometry(0.36, 0.09, 0.36)), darkPlasticMat);
+  buckIc.position.set(-1.55, UNO_PCB_TOP_Y + 0.045, 0.44);
+  buckIc.castShadow = true;
+  unoGroup.add(buckIc);
+
+  // Low-profile SMD MLCC capacitors & resistors
+  const smdCapMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xb38252, roughness: 0.42, metalness: 0.12 }),
+  );
+  const smdCapGeo = track(new THREE.BoxGeometry(0.18, 0.07, 0.11));
+  [
+    [-1.12, 1.25],
+    [-1.12, 1.02],
+    [-1.98, 0.52],
+    [-0.95, 0.1],
+    [0.36, 0.72],
+  ].forEach(([cx, cz]) => {
+    const cap = new THREE.Mesh(smdCapGeo, smdCapMat);
+    cap.position.set(cx, UNO_PCB_TOP_Y + 0.035, cz);
+    unoGroup.add(cap);
+  });
+
+  // Variant-Specific UNO R4 Hardware
+  let matrixDiesInst: THREE.InstancedMesh | null = null;
+  let matrixLight: THREE.PointLight | null = null;
+  const MATRIX_COLS = 12;
+  const MATRIX_ROWS = 8;
+
+  if (variant === 'wifi') {
+    // 1. ESP32-S3-MINI-1 Wi-Fi / BLE RF Shield Module
+    const rfCarrier = new THREE.Mesh(track(new THREE.BoxGeometry(1.42, 0.06, 1.4)), darkPlasticMat);
+    rfCarrier.position.set(-1.62, UNO_PCB_TOP_Y + 0.03, -0.96);
+    rfCarrier.castShadow = true;
+    unoGroup.add(rfCarrier);
+
+    const espTex = track(createEsp32S3ShieldTexture(maxAnisotropy));
+    const espTopMat = track(
+      new THREE.MeshStandardMaterial({
+        map: espTex,
+        metalness: 0.62,
+        roughness: 0.38,
+        envMapIntensity: 0.48,
+      }),
+    );
+    const rfShield = new THREE.Mesh(track(new THREE.BoxGeometry(1.3, 0.22, 1.28)), [
+      usbMetalMat,
+      usbMetalMat,
+      espTopMat,
+      usbMetalMat,
+      usbMetalMat,
+      usbMetalMat,
+    ]);
+    rfShield.position.set(-1.62, UNO_PCB_TOP_Y + 0.17, -0.96);
+    rfShield.castShadow = true;
+    rfShield.receiveShadow = true;
+    unoGroup.add(rfShield);
+
+    // 2. Signature 12x8 Red SMD LED Matrix (96 instanced packages + 96 red dies)
+    const matrixGroup = new THREE.Group();
+    matrixGroup.position.set(1.45, UNO_PCB_TOP_Y, 0.38);
+    unoGroup.add(matrixGroup);
+
+    const pkgGeo = track(new THREE.BoxGeometry(0.135, 0.045, 0.095));
+    const pkgMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.52, metalness: 0.04 }),
+    );
+    const dieGeo = track(new THREE.BoxGeometry(0.088, 0.03, 0.064));
+    const dieMat = track(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        toneMapped: false,
+      }),
+    );
+
+    const totalLeds = MATRIX_COLS * MATRIX_ROWS;
+    const matrixPkgs = new THREE.InstancedMesh(pkgGeo, pkgMat, totalLeds);
+    matrixDiesInst = new THREE.InstancedMesh(dieGeo, dieMat, totalLeds);
+
+    const stepX = 0.18;
+    const stepZ = 0.18;
+    const startMX = -((MATRIX_COLS - 1) * stepX) / 2;
+    const startMZ = -((MATRIX_ROWS - 1) * stepZ) / 2;
+    let mIdx = 0;
+    for (let r = 0; r < MATRIX_ROWS; r++) {
+      for (let c = 0; c < MATRIX_COLS; c++) {
+        const lx = startMX + c * stepX;
+        const lz = startMZ + r * stepZ;
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(lx, 0.025, lz);
+        dummy.updateMatrix();
+        matrixPkgs.setMatrixAt(mIdx, dummy.matrix);
+
+        dummy.position.set(lx, 0.056, lz);
+        dummy.updateMatrix();
+        matrixDiesInst.setMatrixAt(mIdx, dummy.matrix);
+        _matrixColor.setRGB(0.28, 0.08, 0.08);
+        matrixDiesInst.setColorAt(mIdx, _matrixColor);
+        mIdx++;
+      }
+    }
+    matrixPkgs.instanceMatrix.needsUpdate = true;
+    matrixDiesInst.instanceMatrix.needsUpdate = true;
+    if (matrixDiesInst.instanceColor) matrixDiesInst.instanceColor.needsUpdate = true;
+    matrixPkgs.computeBoundingSphere();
+    matrixDiesInst.computeBoundingSphere();
+    matrixGroup.add(matrixPkgs, matrixDiesInst);
+
+    matrixLight = new THREE.PointLight(0xff2a2a, 0, 2.2, 2);
+    matrixLight.position.set(1.45, UNO_PCB_TOP_Y + 0.35, 0.38);
+    unoGroup.add(matrixLight);
+
+    // 3. Ivory-White Qwiic 4-Pin I2C Connector on Right Edge
+    const qwiicGroup = new THREE.Group();
+    qwiicGroup.position.set(2.9, UNO_PCB_TOP_Y, 1.15);
+    unoGroup.add(qwiicGroup);
+
+    const qwiicBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.24, 0.56)), ivoryPlasticMat);
+    qwiicBody.position.y = 0.12;
+    qwiicBody.castShadow = true;
+    qwiicGroup.add(qwiicBody);
+
+    const qwiicCavity = new THREE.Mesh(track(new THREE.BoxGeometry(0.1, 0.15, 0.42)), darkPlasticMat);
+    qwiicCavity.position.set(0.18, 0.12, 0);
+    qwiicGroup.add(qwiicCavity);
+
+    const qwiicPinGeo = track(new THREE.BoxGeometry(0.14, 0.03, 0.035));
+    for (let i = 0; i < 4; i++) {
+      const pin = new THREE.Mesh(qwiicPinGeo, goldMat);
+      pin.position.set(0.12, 0.12, -0.135 + i * 0.09);
+      qwiicGroup.add(pin);
+    }
+  } else {
+    // UNO R4 Minima: 10-Pin (2x5) SWD Debug Header + Clean High-Density SMD Layout
+    const swdBase = new THREE.Mesh(track(new THREE.BoxGeometry(0.74, 0.22, 0.38)), darkPlasticMat);
+    swdBase.position.set(1.48, UNO_PCB_TOP_Y + 0.11, 0.42);
+    swdBase.castShadow = true;
+    unoGroup.add(swdBase);
+
+    const swdPinGeo = track(new THREE.BoxGeometry(0.04, 0.34, 0.04));
+    for (let c = 0; c < 5; c++) {
+      for (let r = 0; r < 2; r++) {
+        const pin = new THREE.Mesh(swdPinGeo, goldMat);
+        pin.position.set(1.22 + c * 0.13, UNO_PCB_TOP_Y + 0.24, 0.35 + r * 0.14);
+        unoGroup.add(pin);
+      }
+    }
+
+    // Small ESD protection IC near USB-C
+    const esdIc = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.07, 0.24)), darkPlasticMat);
+    esdIc.position.set(-1.95, UNO_PCB_TOP_Y + 0.035, -1.18);
+    unoGroup.add(esdIc);
+
+    // Compact 16MHz SMD resonator near RA4M1
+    const smdXtal = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.07, 0.22)), usbMetalMat);
+    smdXtal.position.set(-1.32, UNO_PCB_TOP_Y + 0.035, -0.25);
+    unoGroup.add(smdXtal);
+  }
+
+  // Recessed Female Pin Headers (32 sockets — exact match to socketRegistry.ts)
   const headerSpecs = [
     { startX: -1.651, count: 10, z: -2.28 },
     { startX: 1.04, count: 8, z: -2.28 },
@@ -633,13 +982,13 @@ export function createUnoModel3D(
     unoGroup.add(bodyMesh);
 
     for (let i = 0; i < spec.count; i++) {
-      const px = spec.startX + i * PITCH;
+      const sx = spec.startX + i * PITCH;
       dummy.rotation.set(0, 0, 0);
-      dummy.position.set(px, UNO_PCB_TOP_Y + 0.725, spec.z);
+      dummy.position.set(sx, UNO_PCB_TOP_Y + 0.725, spec.z);
       dummy.updateMatrix();
       sockRims.setMatrixAt(sockIdx, dummy.matrix);
 
-      dummy.position.set(px, UNO_PCB_TOP_Y + 0.705, spec.z);
+      dummy.position.set(sx, UNO_PCB_TOP_Y + 0.705, spec.z);
       dummy.updateMatrix();
       sockCavities.setMatrixAt(sockIdx, dummy.matrix);
       sockIdx++;
@@ -652,45 +1001,7 @@ export function createUnoModel3D(
   unoGroup.add(sockRims);
   unoGroup.add(sockCavities);
 
-  // Secondary Components (16MHz Crystal, ATmega16U2, Capacitors, ICSP)
-  const crystalGeo = track(new THREE.CapsuleGeometry(0.14, 0.42, 8, 20));
-  crystalGeo.rotateZ(Math.PI / 2);
-  const crystalMesh = new THREE.Mesh(crystalGeo, usbMetalMat);
-  crystalMesh.position.set(-1.35, UNO_PCB_TOP_Y + 0.14, -0.15);
-  crystalMesh.castShadow = true;
-  unoGroup.add(crystalMesh);
-
-  const qfpMesh = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 0.1, 0.55)), darkPlasticMat);
-  qfpMesh.position.set(-1.6, UNO_PCB_TOP_Y + 0.05, -1.18);
-  qfpMesh.rotation.y = Math.PI / 4;
-  qfpMesh.castShadow = true;
-  unoGroup.add(qfpMesh);
-
-  const capBodyMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1e242c,
-      roughness: 0.34,
-      metalness: 0.06,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.2,
-    }),
-  );
-  const capGeo = track(new THREE.CylinderGeometry(0.24, 0.24, 0.62, 20));
-  const capTopGeo = track(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 20));
-  [
-    [-1.72, 1.32],
-    [-1.12, 1.32],
-  ].forEach(([cx, cz]) => {
-    const cap = new THREE.Mesh(capGeo, capBodyMat);
-    cap.position.set(cx, UNO_PCB_TOP_Y + 0.31, cz);
-    cap.castShadow = true;
-    unoGroup.add(cap);
-
-    const capTop = new THREE.Mesh(capTopGeo, usbMetalMat);
-    capTop.position.set(cx, UNO_PCB_TOP_Y + 0.625, cz);
-    unoGroup.add(capTop);
-  });
-
+  // 2x3 ICSP Header
   const icspBase = new THREE.Mesh(track(new THREE.BoxGeometry(0.54, 0.18, 0.78)), darkPlasticMat);
   icspBase.position.set(2.92, UNO_PCB_TOP_Y + 0.09, 0.1);
   icspBase.castShadow = true;
@@ -706,7 +1017,7 @@ export function createUnoModel3D(
     }
   }
 
-  // Clickable Red Reset Button
+  // Clickable Red Reset Button (top-left, signature UNO R4 tactile button)
   const resetGroup = new THREE.Group();
   resetGroup.position.set(-2.66, UNO_PCB_TOP_Y, -2.08);
   unoGroup.add(resetGroup);
@@ -744,7 +1055,7 @@ export function createUnoModel3D(
   resetHitMesh.position.y = 0.22;
   resetHitMesh.userData = {
     interactiveType: 'uno_reset',
-    partLabel: 'Arduino Reset',
+    partLabel: variant === 'wifi' ? 'Arduino UNO R4 WiFi Reset' : 'Arduino UNO R4 Minima Reset',
     labelWorldPos: new THREE.Vector3(UNO_POS.x - 2.66, UNO_PCB_TOP_Y + 0.45, UNO_POS.z - 2.08),
   };
   resetGroup.add(resetHitMesh);
@@ -775,15 +1086,17 @@ export function createUnoModel3D(
   };
 
   const onLedMat = makeSmdLed(2.35, -1.02, 0x22c55e);
-  const lLedMat = makeSmdLed(-0.08, -1.35, 0xf59e0b);
-  const txLedMat = makeSmdLed(-0.36, -1.04, 0xf97316);
-  makeSmdLed(-0.36, -0.78, 0x334155);
+  const lLedMat = makeSmdLed(0.02, -1.36, 0xf59e0b);
+  const txLedMat = makeSmdLed(-0.32, -1.36, 0xf97316);
+  makeSmdLed(-0.64, -1.36, 0x334155);
 
   const led13Light = new THREE.PointLight(0xf59e0b, 0, 2.0, 2);
-  led13Light.position.set(-0.08, UNO_PCB_TOP_Y + 0.18, -1.35);
+  led13Light.position.set(0.02, UNO_PCB_TOP_Y + 0.18, -1.36);
   unoGroup.add(led13Light);
 
   let resetPressDepth = 0;
+  let elapsed = 0;
+  let matrixPowerLevel = 0;
 
   return {
     group: unoGroup,
@@ -792,6 +1105,7 @@ export function createUnoModel3D(
       resetPressDepth = 0.06;
     },
     updateVisualState: ({ ledPower, led13, ledTX, hoverReset, delta }) => {
+      elapsed += delta;
       resetPressDepth = THREE.MathUtils.damp(resetPressDepth, 0, 14, delta);
       resetBtnMesh.position.y = 0.22 - resetPressDepth;
       resetBtnMat.emissive.setHex(hoverReset ? 0x450a0a : 0x000000);
@@ -823,6 +1137,35 @@ export function createUnoModel3D(
       );
       _targetColor.setHex(ledTX ? 0xfdba74 : 0x334155);
       txLedMat.color.lerp(_targetColor, Math.min(1, delta * 18));
+
+      // Animate 12x8 LED Matrix on Arduino UNO R4 WiFi when powered
+      if (matrixDiesInst) {
+        matrixPowerLevel = THREE.MathUtils.damp(matrixPowerLevel, ledPower ? 1 : 0, 8, delta);
+        const phase = Math.floor(elapsed / 3.2) % 2;
+        const bitmap = phase === 0 ? R4_HEART_BITMAP : R4_TEXT_BITMAP;
+        const pulse = 0.92 + 0.08 * Math.sin(elapsed * 4.5) + (led13 || ledTX ? 0.18 : 0);
+
+        let idx = 0;
+        for (let r = 0; r < MATRIX_ROWS; r++) {
+          const rowStr = bitmap[r];
+          for (let c = 0; c < MATRIX_COLS; c++) {
+            const lit = rowStr.charCodeAt(c) === 35; // '#'
+            if (lit && matrixPowerLevel > 0.02) {
+              const b = matrixPowerLevel * pulse;
+              _matrixColor.setRGB(0.28 + 1.55 * b, 0.08 + 0.14 * b, 0.08 + 0.12 * b);
+            } else {
+              _matrixColor.setRGB(0.26, 0.08, 0.08);
+            }
+            matrixDiesInst.setColorAt(idx++, _matrixColor);
+          }
+        }
+        if (matrixDiesInst.instanceColor) {
+          matrixDiesInst.instanceColor.needsUpdate = true;
+        }
+        if (matrixLight) {
+          matrixLight.intensity = matrixPowerLevel * (0.45 + (led13 ? 0.15 : 0));
+        }
+      }
     },
   };
 }

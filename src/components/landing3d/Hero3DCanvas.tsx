@@ -52,12 +52,12 @@ interface CalloutDomRefs {
 const STAGE_CALLOUTS: Record<number, readonly CalloutSpec[]> = {
   1: [
     {
-      world: [-2.85, 0.55, -1.35],
+      world: [-3.02, 0.35, -0.86],
       elbowDx: -28,
       elbowDy: -118,
-      shelfDx: 112,
-      label: 'USB-B · STK500',
-      sublabel: '115200 BAUD SERIAL',
+      shelfDx: 118,
+      label: 'USB-C · ESP32-S3',
+      sublabel: 'WI-FI / BLE 5.0 + SERIAL',
     },
     {
       world: [0.45, 0.85, -2.35],
@@ -65,15 +65,16 @@ const STAGE_CALLOUTS: Record<number, readonly CalloutSpec[]> = {
       elbowDy: -62,
       shelfDx: 122,
       label: 'DIGITAL GPIO · D0–D13',
-      sublabel: '5V TTL / 6× PWM',
+      sublabel: '5V TTL / 6× PWM / CAN',
     },
     {
-      world: [0.65, 0.42, 0.92],
+      world: [1.48, 0.25, 0.38],
       elbowDx: -28,
       elbowDy: 192,
       shelfDx: -124,
-      label: 'ATMEGA328P-PU',
-      sublabel: '16 MHZ AVR CORE',
+      label: 'RA4M1 · 12×8 MATRIX',
+      sublabel: '48 MHZ ARM CORTEX-M4',
+      accent: '#DC2626',
     },
   ],
   2: [
@@ -136,8 +137,8 @@ const STAGE_CALLOUTS: Record<number, readonly CalloutSpec[]> = {
       elbowDx: -24,
       elbowDy: -56,
       shelfDx: -112,
-      label: 'ARDUINO UNO R3',
-      sublabel: '16 MHZ CONTROLLER',
+      label: 'ARDUINO UNO R4',
+      sublabel: 'RA4M1 · 48 MHZ ARM',
     },
     {
       world: [1.55, 1.85, 3.65],
@@ -524,16 +525,18 @@ export function Hero3DCanvas({
         },
       });
 
-      // Onboard Uno LEDs stay alive throughout the entire scroll journey (sync Pin 13 L with Red breadboard LED)
+      // Onboard Uno R4 LEDs & 12x8 LED Matrix stay alive throughout the scroll journey
       let unoLedIntensity = 0.05;
       if (t < 5.65) {
         materials.leds.pwr.setIntensity(0.05);
         materials.leds.l.setIntensity(0.05);
         materials.leds.tx.setIntensity(0.05);
         materials.leds.rx.setIntensity(0.05);
+        uno.setMatrixAnimation(t, 0);
       } else {
         const pwrRamp = Math.min(1, (t - 5.65) / 0.25);
         materials.leds.pwr.setIntensity(0.05 + 1.15 * pwrRamp);
+        uno.setMatrixAnimation(t, pwrRamp);
 
         unoLedIntensity =
           circuitPower01 > 0.1

@@ -201,10 +201,10 @@ export function LabGuideHud({
                       {' · '}
                       <span className="text-[#38BDF8]">
                         {challenge.boardId === 'nano'
-                          ? 'Arduino Nano'
+                          ? 'Arduino UNO R4 Minima'
                           : challenge.boardId === 'esp32-ble'
                             ? 'ESP32'
-                            : 'Arduino Uno'}
+                            : 'Arduino UNO R4 WiFi'}
                       </span>
                     </>
                   )}

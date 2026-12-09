@@ -31,10 +31,10 @@ const WIRE_CHANNELS = [
 ] as const;
 
 const STAGE_READOUTS: Record<number, { title: string; spec: string }> = {
-  1: { title: 'Arduino Uno R3 · ATmega328P', spec: '16 MHz · 14 Digital · 6 Analog' },
+  1: { title: 'Arduino UNO R4 WiFi · RA4M1', spec: '48 MHz ARM · USB-C · 12×8 Matrix' },
   2: { title: '5-Channel Jumper Harness', spec: 'D13 · D11 · D9 · 5V · GND' },
   3: { title: '30-Column Breadboard · 220Ω', spec: '3× 5mm LEDs · Live Net Solver' },
-  4: { title: 'Complete Live Test Bench', spec: 'Uno R3 → Harness → Breadboard' },
+  4: { title: 'Complete Live Test Bench', spec: 'UNO R4 → Harness → Breadboard' },
 };
 
 const BLINK_SNIPPET = [
@@ -603,19 +603,19 @@ export function LandingPage({
             </h2>
 
             <p className="mt-3 text-[14px] sm:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.52] max-w-[44ch]">
-              Every block compiles deterministically into readable Arduino C++ and native
-              ATmega328P Intel HEX inside your browser—ready to simulate or upload straight to your
-              board.
+              Every block compiles deterministically into readable Arduino C++ and flash-ready
+              firmware inside your browser—ready to simulate on Arduino UNO R4 or upload straight to
+              your board.
             </p>
 
             <dl className="mt-4 pt-3 border-t border-[#111622]/18 space-y-1.5 text-[12.5px] sm:text-[13px]">
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="font-semibold text-[#111622]">Arduino Uno &amp; Nano</dt>
-                <dd className="font-mono text-[#323B4C] tabular-nums">STK500 · 115200 Baud USB</dd>
+                <dt className="font-semibold text-[#111622]">Arduino UNO R4 WiFi &amp; Minima</dt>
+                <dd className="font-mono text-[#323B4C] tabular-nums">RA4M1 · USB-C · 48 MHz</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="font-semibold text-[#111622]">ESP32 &amp; HC-05</dt>
-                <dd className="font-mono text-[#323B4C]">Wireless Web Bluetooth</dd>
+                <dt className="font-semibold text-[#111622]">ESP32 &amp; Wireless BLE</dt>
+                <dd className="font-mono text-[#323B4C]">Web Serial &amp; Web Bluetooth</dd>
               </div>
               <div className="flex items-baseline justify-between gap-4">
                 <dt className="font-semibold text-[#111622]">Zero Desktop Install</dt>

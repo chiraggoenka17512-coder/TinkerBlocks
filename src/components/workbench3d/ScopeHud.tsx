@@ -388,10 +388,10 @@ export function ScopeHud({
                 className="bg-transparent text-[11px] font-mono font-semibold text-[#E2E8F0] focus:outline-none cursor-pointer"
               >
                 <option value="uno-hc05" className="bg-[#0F172A]">
-                  Arduino Uno (5V)
+                  Arduino UNO R4 WiFi (5V)
                 </option>
                 <option value="nano" className="bg-[#0F172A]">
-                  Arduino Nano (5V)
+                  Arduino UNO R4 Minima (5V)
                 </option>
                 <option value="esp32-ble" className="bg-[#0F172A]">
                   ESP32 DevKit (3.3V)

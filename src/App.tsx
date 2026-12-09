@@ -1337,10 +1337,10 @@ function TinkerBlocksStudio() {
               className="px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer"
             >
               <option value="uno-hc05" className="text-[#0F172A] bg-white">
-                Arduino Uno
+                Arduino UNO R4 WiFi
               </option>
               <option value="nano" className="text-[#0F172A] bg-white">
-                Arduino Nano
+                Arduino UNO R4 Minima
               </option>
               <option value="esp32-ble" className="text-[#0F172A] bg-white">
                 ESP32 DevKit
@@ -1644,10 +1644,10 @@ function TinkerBlocksStudio() {
             className="hidden md:block px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer whitespace-nowrap"
           >
             <option value="uno-hc05" className="text-[#0F172A] bg-white">
-              Arduino Uno · HC-05
+              Arduino UNO R4 WiFi
             </option>
             <option value="nano" className="text-[#0F172A] bg-white">
-              Arduino Nano
+              Arduino UNO R4 Minima
             </option>
             <option value="esp32-ble" className="text-[#0F172A] bg-white">
               ESP32 · BLE

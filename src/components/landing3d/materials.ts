@@ -158,7 +158,7 @@ export function createSharedMaterialLibrary(
 
   // Solder mask (PCB): Deep classic PCB emerald green (#0B5D36)
   const solderMask = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#0B5D36'),
+    color: new THREE.Color('#005A64'),
     roughness: 0.38,
     metalness: 0.05,
     clearcoat: 0.35,
@@ -169,11 +169,11 @@ export function createSharedMaterialLibrary(
     fog: false,
     toneMapped: false,
   });
-  applyBoardRevealShader(solderMask, 'tinkerblocks_green_pcb_base_v2');
+  applyBoardRevealShader(solderMask, 'tinkerblocks_unor4_teal_pcb_base_v1');
 
-  // Etched copper traces under solder mask: lighter metallic green (#15804B)
+  // Etched copper traces under solder mask: luminous metallic teal (#128F9C)
   const etchedCopper = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#15804B'),
+    color: new THREE.Color('#128F9C'),
     roughness: 0.28,
     metalness: 0.38,
     envMapIntensity: 0.75,

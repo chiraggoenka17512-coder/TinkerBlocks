@@ -471,11 +471,11 @@ export const CIRCUIT_CHALLENGES: CircuitChallenge[] = [
   {
     id: 'ch6-nano-night-lamp',
     number: 6,
-    title: 'Nano Auto Night Lamp (LDR + LED)',
+    title: 'UNO R4 Minima Night Lamp (LDR + LED)',
     boardId: 'nano',
     difficulty: 'Intermediate',
-    summary: 'Build a compact Arduino Nano automatic lamp that turns ON an LED when ambient light drops.',
-    starterTitle: 'Nano Night Lamp (LDR A1 → D13)',
+    summary: 'Build an Arduino UNO R4 Minima automatic lamp that turns ON an LED when ambient light drops.',
+    starterTitle: 'UNO R4 Night Lamp (LDR A1 → D13)',
     starterWorkspaceState: {
       blocks: {
         languageVersion: 0,
@@ -515,16 +515,16 @@ export const CIRCUIT_CHALLENGES: CircuitChallenge[] = [
     steps: [
       {
         id: 'ch6-s1',
-        title: 'Power Rails on Arduino Nano',
-        instruction: 'Wire Nano 5V to the red (+) rail and Nano GND to the blue (-) rail.',
-        hint: 'Switch your board to Arduino Nano, then connect 5V and GND from the compact Nano header.',
+        title: 'Power Rails on Arduino UNO R4 Minima',
+        instruction: 'Wire UNO R4 5V to the red (+) rail and UNO R4 GND to the blue (-) rail.',
+        hint: 'Switch your board to Arduino UNO R4 Minima, then connect 5V and GND from the POWER header.',
         highlightSockets: ['uno:5V', 'uno:GND_BOT'],
         verify: ({ solve }) => solve.has5vRail && solve.hasGndRail && !solve.hasShortCircuit,
       },
       {
         id: 'ch6-s2',
         title: 'Wire Photoresistor (LDR) to A1',
-        instruction: 'Place an LDR photoresistor, wire one leg to +5V and the other to Nano A1 (with a pull-down resistor to GND).',
+        instruction: 'Place an LDR photoresistor, wire one leg to +5V and the other to UNO R4 A1 (with a pull-down resistor to GND).',
         hint: 'Drag the Photoresistor from Sensors, wire one leg to +5V, and wire the second leg to A1.',
         highlightSockets: ['uno:A1'],
         verify: ({ solve }) =>

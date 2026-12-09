@@ -225,29 +225,6 @@ export const ESP32_SILKSCREEN_BOT = [
 const REGISTRY = new Map<string, SocketCoord>();
 
 function registerBoardSockets(): void {
-  if (currentBoardId === 'nano') {
-    const startX = -((NANO_TOP_PINS.length - 1) * PITCH) / 2;
-    const topZ = -0.78;
-    const botZ = 0.78;
-    NANO_TOP_PINS.forEach((pin, idx) => {
-      const id = `uno:${pin}`;
-      REGISTRY.set(id, {
-        id,
-        pos: new THREE.Vector3(UNO_POS.x + startX + idx * PITCH, NANO_SOCKET_TOP_Y, UNO_POS.z + topZ),
-        zone: 'uno_top',
-      });
-    });
-    NANO_BOT_PINS.forEach((pin, idx) => {
-      const id = `uno:${pin}`;
-      REGISTRY.set(id, {
-        id,
-        pos: new THREE.Vector3(UNO_POS.x + startX + idx * PITCH, NANO_SOCKET_TOP_Y, UNO_POS.z + botZ),
-        zone: 'uno_bot',
-      });
-    });
-    return;
-  }
-
   if (currentBoardId === 'esp32-ble') {
     const startX = -((ESP32_TOP_PINS.length - 1) * PITCH) / 2 + 0.18;
     const topZ = -1.16;
@@ -451,8 +428,7 @@ export function unregisterOffboardSocketsWithPrefix(prefix: string): void {
 export function formatSocketShortLabel(socketId: string): string {
   if (socketId.startsWith('uno:')) {
     const pin = socketId.slice(4);
-    const boardPrefix =
-      currentBoardId === 'nano' ? 'NANO' : currentBoardId === 'esp32-ble' ? 'ESP32' : 'UNO';
+    const boardPrefix = currentBoardId === 'esp32-ble' ? 'ESP32' : 'UNO R4';
     if (/^\d+$/.test(pin)) return `${boardPrefix} D${pin}`;
     if (pin.startsWith('GND')) return `${boardPrefix} GND`;
     return `${boardPrefix} ${pin}`;
