@@ -97,3 +97,18 @@ svg.blocklyFlyoutScrollbar[display="none"] {
   font-family: "JetBrains Mono", monospace !important;
   font-weight: 600 !important;
 }
+
+/* Clean horizontal scrolling on touch toolbars/tabs without ugly scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Respect iOS home-indicator safe area on mobile/tablet bars */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+

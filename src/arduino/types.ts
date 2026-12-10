@@ -1,7 +1,20 @@
-export type BoardId = 'uno-hc05' | 'nano' | 'esp32-ble';
+export type BoardId =
+  | 'uno-hc05'
+  | 'nano'
+  | 'esp32-ble'
+  | 'esp32-s3'
+  | 'esp32-c3'
+  | 'rpi-pico'
+  | 'rpi-pico-w'
+  | 'rpi-zero-2w'
+  | 'rpi-4b'
+  | 'rpi-5';
+
+export type BoardFamily = 'arduino' | 'esp32' | 'raspberry';
 
 export interface BoardProfile {
   id: BoardId;
+  family: BoardFamily;
   label: string;
   shortLabel: string;
   transport: 'serial' | 'ble';
@@ -14,6 +27,7 @@ export interface BoardProfile {
 export const BOARD_PROFILES: Record<BoardId, BoardProfile> = {
   'uno-hc05': {
     id: 'uno-hc05',
+    family: 'arduino',
     label: 'Arduino UNO R4 WiFi',
     shortLabel: 'UNO R4 WiFi',
     transport: 'serial',
@@ -24,6 +38,7 @@ export const BOARD_PROFILES: Record<BoardId, BoardProfile> = {
   },
   nano: {
     id: 'nano',
+    family: 'arduino',
     label: 'Arduino UNO R4 Minima',
     shortLabel: 'UNO R4 Minima',
     transport: 'serial',
@@ -34,15 +49,103 @@ export const BOARD_PROFILES: Record<BoardId, BoardProfile> = {
   },
   'esp32-ble': {
     id: 'esp32-ble',
-    label: 'ESP32 (BLE)',
-    shortLabel: 'ESP32 · BLE',
+    family: 'esp32',
+    label: 'ESP32 DevKit V1 (Wi-Fi + BLE)',
+    shortLabel: 'ESP32 DevKit',
     transport: 'ble',
     baudRate: 115200,
-    mcuLabel: 'ESP32',
+    mcuLabel: 'ESP32-WROOM-32',
     logicVoltage: 3.3,
     uploadHint: 'Streaming program payload over Bluetooth Low Energy GATT',
   },
+  'esp32-s3': {
+    id: 'esp32-s3',
+    family: 'esp32',
+    label: 'ESP32-S3 DevKitC (Dual USB-C)',
+    shortLabel: 'ESP32-S3',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'ESP32-S3 Dual-Core',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect ESP32-S3 DevKitC via native USB-C or UART port at 115200 baud',
+  },
+  'esp32-c3': {
+    id: 'esp32-c3',
+    family: 'esp32',
+    label: 'ESP32-C3 SuperMini (RISC-V)',
+    shortLabel: 'ESP32-C3',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'ESP32-C3 RISC-V',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect ESP32-C3 SuperMini via USB-C at 115200 baud',
+  },
+  'rpi-pico': {
+    id: 'rpi-pico',
+    family: 'raspberry',
+    label: 'Raspberry Pi Pico (RP2040)',
+    shortLabel: 'RPi Pico',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'RP2040 Dual ARM',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect Raspberry Pi Pico via Micro-USB (hold BOOTSEL for UF2 mode)',
+  },
+  'rpi-pico-w': {
+    id: 'rpi-pico-w',
+    family: 'raspberry',
+    label: 'Raspberry Pi Pico W / Pico 2 W',
+    shortLabel: 'RPi Pico W',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'RP2040 + CYW43439',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect Raspberry Pi Pico W via USB (Wi-Fi + BLE ready)',
+  },
+  'rpi-zero-2w': {
+    id: 'rpi-zero-2w',
+    family: 'raspberry',
+    label: 'Raspberry Pi Zero 2 W',
+    shortLabel: 'RPi Zero 2 W',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'RP3A0-AU Quad-Core',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect Raspberry Pi Zero 2 W GPIO header (3.3V logic)',
+  },
+  'rpi-4b': {
+    id: 'rpi-4b',
+    family: 'raspberry',
+    label: 'Raspberry Pi 4 Model B',
+    shortLabel: 'RPi 4B',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'BCM2711 Quad-Core',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect Raspberry Pi 4 Model B 40-pin GPIO header (3.3V logic)',
+  },
+  'rpi-5': {
+    id: 'rpi-5',
+    family: 'raspberry',
+    label: 'Raspberry Pi 5',
+    shortLabel: 'RPi 5',
+    transport: 'serial',
+    baudRate: 115200,
+    mcuLabel: 'BCM2712 + RP1',
+    logicVoltage: 3.3,
+    uploadHint: 'Connect Raspberry Pi 5 40-pin GPIO header (3.3V logic)',
+  },
 };
+
+export const BOARD_GROUPS: Array<{ family: BoardFamily; label: string; boards: BoardId[] }> = [
+  { family: 'arduino', label: 'Arduino UNO R4', boards: ['uno-hc05', 'nano'] },
+  { family: 'esp32', label: 'ESP32 Editions', boards: ['esp32-ble', 'esp32-s3', 'esp32-c3'] },
+  {
+    family: 'raspberry',
+    label: 'Raspberry Pi Editions',
+    boards: ['rpi-pico', 'rpi-pico-w', 'rpi-zero-2w', 'rpi-4b', 'rpi-5'],
+  },
+];
 
 export type CompareOperator = 'LT' | 'LTE' | 'GT' | 'GTE' | 'EQ' | 'NEQ';
 export type MathOperator = 'ADD' | 'SUB' | 'MUL' | 'DIV' | 'MOD';
@@ -219,4 +322,8 @@ export interface SavedProject {
   createdAt?: number;
   updatedAt: number;
   source: 'cloud' | 'local';
+  teacherGrade?: string;
+  teacherRemark?: string;
+  reviewedBy?: string;
+  reviewedAt?: number;
 }

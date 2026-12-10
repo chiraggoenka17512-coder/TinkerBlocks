@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  Award,
   Box,
   Check,
+  CheckCircle2,
+  Clock,
   Cloud,
   Code2,
   Copy,
@@ -11,20 +14,34 @@ import {
   FolderOpen,
   HardDrive,
   LogOut,
+  MessageSquare,
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { BOARD_PROFILES, type SavedProject } from '../arduino/types';
-import { STARTER_PROJECTS } from '../arduino/starterProjects';
+import {
+  inferTemplateClassFromStudentClass,
+  STARTER_PROJECTS,
+  TEMPLATE_CLASSES,
+  type TemplateClassId,
+} from '../arduino/starterProjects';
+import type { ActivityEvent, StudentProfile } from '../classroom/classroomTypes';
 import { exportCircuitToJsonFile } from '../utils/circuitStorage';
+import { CIRCUIT_CHALLENGES } from './workbench3d/circuitChallenges';
 import type { SavedCircuit } from './workbench3d/studentCircuitTypes';
 
 interface ProjectsDashboardProps {
   user: User;
+  studentProfile?: StudentProfile | null;
+  isTeacher?: boolean;
+  onOpenTeacherDashboard?: () => void;
+  activityEvents?: ActivityEvent[];
+  completedChallengeIds?: string[];
   projects: SavedProject[];
   circuits: SavedCircuit[];
   loading: boolean;
@@ -43,6 +60,11 @@ interface ProjectsDashboardProps {
 
 export function ProjectsDashboard({
   user,
+  studentProfile = null,
+  isTeacher = false,
+  onOpenTeacherDashboard,
+  activityEvents = [],
+  completedChallengeIds = [],
   projects,
   circuits,
   loading,
@@ -58,7 +80,15 @@ export function ProjectsDashboard({
   onRenameCircuit,
   onDeleteCircuit,
 }: ProjectsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<'projects' | 'circuits'>('projects');
+  const [activeTab, setActiveTab] = useState<'projects' | 'circuits' | 'progress'>('projects');
+  const studentDefaultTemplateClass = useMemo(
+    () => inferTemplateClassFromStudentClass(studentProfile?.className),
+    [studentProfile?.className],
+  );
+  const [templateClassFilter, setTemplateClassFilter] = useState<TemplateClassId | 'all'>(
+    () => inferTemplateClassFromStudentClass(studentProfile?.className) ?? 'class-5',
+  );
+  const [copiedLoginId, setCopiedLoginId] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -201,45 +231,69 @@ export function ProjectsDashboard({
 
   const selectedArray = Array.from(selectedIds);
 
+  const effectiveCompletedIds = useMemo(() => {
+    const merged = new Set<string>(completedChallengeIds);
+    if (studentProfile?.completedChallengeIds) {
+      for (const id of studentProfile.completedChallengeIds) merged.add(id);
+    }
+    return merged;
+  }, [completedChallengeIds, studentProfile]);
+
+  const reviewedCount = useMemo(() => {
+    const projReviewed = projects.filter((p) => Boolean(p.teacherGrade || p.teacherRemark)).length;
+    const cktReviewed = circuits.filter((c) => Boolean(c.teacherGrade || c.teacherRemark)).length;
+    return projReviewed + cktReviewed;
+  }, [projects, circuits]);
+
+  const handleCopyStudentId = async () => {
+    if (!studentProfile?.studentLoginId) return;
+    try {
+      await navigator.clipboard.writeText(studentProfile.studentLoginId);
+      setCopiedLoginId(true);
+      window.setTimeout(() => setCopiedLoginId(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const displayName = studentProfile?.displayName || user.displayName || 'Student Maker';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F4] text-[#1E293B]">
+    <div className="min-h-[100dvh] lg:min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-[#E2DDD3]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#005F6B] flex items-center justify-center text-white shadow-xs">
-              <Cpu className="w-5 h-5" />
+      <header className="sticky top-0 z-30 bg-white border-b border-[#E2E8F0]">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#005A64] flex items-center justify-center text-white">
+              <Cpu className="w-4 h-4" />
             </div>
-            <div>
-              <span className="font-display text-lg font-bold tracking-tight text-[#1E293B] whitespace-nowrap">
-                TinkerBlocks
-              </span>
-              <span className="text-xs text-[#64748B] ml-2 hidden sm:inline">
-                My Projects &amp; 3D Circuits
-              </span>
-            </div>
+            <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[#0F172A] whitespace-nowrap">
+              TinkerBlocks
+            </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-2">
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'Student'}
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full border border-[#E2DDD3] object-cover"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-[#EEF6FF] text-[#0284C7] flex items-center justify-center text-xs font-bold">
-                  {(user.displayName || 'S')[0].toUpperCase()}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {isTeacher && onOpenTeacherDashboard && (
+              <button
+                type="button"
+                onClick={onOpenTeacherDashboard}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg bg-[#005A64] hover:bg-[#004A52] text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="sm:hidden">Teacher</span>
+                <span className="hidden sm:inline">Teacher Console</span>
+              </button>
+            )}
+
+            <div className="hidden sm:flex items-center gap-2 text-right">
+              <div>
+                <div className="text-xs font-semibold text-[#0F172A] leading-tight">
+                  {displayName}
                 </div>
-              )}
-              <div className="hidden sm:block text-left">
-                <div className="text-xs font-bold text-[#1E293B] leading-tight">
-                  {user.displayName || 'Student Maker'}
-                </div>
-                <div className="text-[11px] text-[#64748B] leading-tight">
-                  {user.email || 'Private Cloud Space'}
+                <div className="text-[11px] font-mono text-[#64748B] leading-tight">
+                  {studentProfile
+                    ? `${studentProfile.className} ${studentProfile.section} · Roll ${studentProfile.rollNumber} · ID ${studentProfile.studentLoginId}`
+                    : user.email || 'Private Cloud Space'}
                 </div>
               </div>
             </div>
@@ -247,7 +301,7 @@ export function ProjectsDashboard({
             <button
               type="button"
               onClick={() => void onSignOut()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF8F4] hover:bg-[#F3EFE6] border border-[#E2DDD3] text-xs font-semibold text-[#475569] hover:text-[#1E293B] transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#334155] hover:text-[#0F172A] transition-colors whitespace-nowrap cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -256,55 +310,104 @@ export function ProjectsDashboard({
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
         {/* Dashboard Action Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1E293B]">
-              My Electronics Workshop
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A]">
+              {studentProfile ? `${displayName}'s Space` : 'My Electronics Workshop'}
             </h1>
-            <p className="text-sm text-[#64748B] mt-1">
-              Private cloud workspace for {user.displayName?.split(' ')[0] || 'you'} ·{' '}
-              <span className="tabular-nums">{projects.length}</span> coding sketch
-              {projects.length === 1 ? '' : 'es'} ·{' '}
-              <span className="tabular-nums">{circuits.length}</span> saved 3D circuit
-              {circuits.length === 1 ? '' : 's'}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[#475569]">
+              {studentProfile ? (
+                <>
+                  <span>
+                    Class {studentProfile.className} · Section {studentProfile.section}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">Roll {studentProfile.rollNumber}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-[#005A64] font-semibold">
+                    Login ID: {studentProfile.studentLoginId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyStudentId()}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#475569] hover:text-[#005A64] underline cursor-pointer"
+                  >
+                    {copiedLoginId ? 'Copied' : 'Copy ID'}
+                  </button>
+                </>
+              ) : (
+                <span>
+                  Private cloud workspace · automatically synced to your account
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => onOpenCircuitLab()}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#005F6B] hover:bg-[#004A54] text-white text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-lg bg-[#005A64] hover:bg-[#004A52] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Box className="w-4 h-4" />
-              <span>Open 3D Circuit Builder</span>
+              <Box className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">3D Circuit Lab</span>
+              <span className="hidden sm:inline">Open 3D Circuit Builder</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNewProject()}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>New Coding Project</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">New Project</span>
+              <span className="hidden sm:inline">New Coding Project</span>
             </button>
           </div>
         </div>
 
-        {/* Clean Two-Tab Switcher: Coding Projects | Saved Circuits */}
-        <div className="flex items-center gap-2 border-b border-[#E2DDD3]">
+        {/* Clean Single-Elevation Progress Summary Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E2E8F0] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+          <div className="p-3.5 sm:p-4">
+            <div className="text-xs font-medium text-[#64748B]">Saved Sketches</div>
+            <div className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+              {projects.length}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-4 border-l border-[#E2E8F0] lg:border-l-0">
+            <div className="text-xs font-medium text-[#64748B]">3D UNO R4 Circuits</div>
+            <div className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+              {circuits.length}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-4">
+            <div className="text-xs font-medium text-[#64748B]">Lab Challenges</div>
+            <div className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#005A64] tabular-nums">
+              {effectiveCompletedIds.size} / {CIRCUIT_CHALLENGES.length}
+            </div>
+          </div>
+          <div className="p-3.5 sm:p-4 border-l border-[#E2E8F0] lg:border-l-0">
+            <div className="text-xs font-medium text-[#64748B]">Teacher Reviews</div>
+            <div className="mt-1 font-mono text-xl sm:text-2xl font-bold text-[#16A34A] tabular-nums">
+              {reviewedCount}
+            </div>
+          </div>
+        </div>
+
+        {/* Clean Three-Tab Switcher: Coding Projects | Saved Circuits | Activity & Lab Progress */}
+        <div className="flex items-center gap-1 sm:gap-2 border-b border-[#E2E8F0] overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => {
               setActiveTab('projects');
               setRenamingId(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'projects'
-                ? 'border-[#005F6B] text-[#005F6B]'
-                : 'border-transparent text-[#64748B] hover:text-[#1E293B]'
+                ? 'border-[#005A64] text-[#005A64]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <Code2 className="w-4 h-4" />
@@ -318,20 +421,40 @@ export function ProjectsDashboard({
               setActiveTab('circuits');
               setRenamingId(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'circuits'
-                ? 'border-[#005F6B] text-[#005F6B]'
-                : 'border-transparent text-[#64748B] hover:text-[#1E293B]'
+                ? 'border-[#005A64] text-[#005A64]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <Box className="w-4 h-4" />
             <span>Saved 3D Circuits</span>
             <span className="font-mono text-xs tabular-nums opacity-75">({circuits.length})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('progress');
+              setRenamingId(null);
+            }}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'progress'
+                ? 'border-[#005A64] text-[#005A64]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            <span>Activity &amp; Lab Progress</span>
+            <span className="font-mono text-xs tabular-nums opacity-75">
+              ({effectiveCompletedIds.size}/{CIRCUIT_CHALLENGES.length})
+            </span>
+          </button>
         </div>
 
         {/* Search & Bulk File Management Bar */}
-        <div className="bg-white border border-[#E2DDD3] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {activeTab !== 'progress' && (
+        <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-4 flex-1 min-w-0">
             {activeTab === 'projects' && (
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1E293B] cursor-pointer select-none shrink-0">
@@ -392,6 +515,7 @@ export function ProjectsDashboard({
             </button>
           )}
         </div>
+        )}
 
         {/* TAB 1: Coding Projects */}
         {activeTab === 'projects' && (
@@ -505,6 +629,27 @@ export function ProjectsDashboard({
                             })}
                           </span>
                         </div>
+
+                        {(proj.teacherGrade || proj.teacherRemark) && (
+                          <div className="pt-2.5 border-t border-[#E2E8F0] space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#16A34A]">
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                <span>Teacher Review</span>
+                              </span>
+                              {proj.teacherGrade && (
+                                <span className="font-mono font-bold text-[#005A64]">
+                                  Grade: {proj.teacherGrade}
+                                </span>
+                              )}
+                            </div>
+                            {proj.teacherRemark && (
+                              <p className="text-xs text-[#334155] leading-relaxed">
+                                {proj.teacherRemark}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="pt-3 border-t border-[#EAE4D7] flex items-center justify-between gap-2">
@@ -673,6 +818,27 @@ export function ProjectsDashboard({
                         <div className="text-[11px] text-[#94A3B8] tabular-nums">
                           Updated {new Date(ckt.updatedAt).toLocaleDateString()}
                         </div>
+
+                        {(ckt.teacherGrade || ckt.teacherRemark) && (
+                          <div className="pt-2.5 border-t border-[#E2E8F0] space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#16A34A]">
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                <span>Teacher Review</span>
+                              </span>
+                              {ckt.teacherGrade && (
+                                <span className="font-mono font-bold text-[#005A64]">
+                                  Grade: {ckt.teacherGrade}
+                                </span>
+                              )}
+                            </div>
+                            {ckt.teacherRemark && (
+                              <p className="text-xs text-[#334155] leading-relaxed">
+                                {ckt.teacherRemark}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="pt-3 border-t border-[#EAE4D7] flex items-center justify-between gap-2">
@@ -742,29 +908,208 @@ export function ProjectsDashboard({
           </>
         )}
 
-        {/* Quick-Start Classroom Templates */}
+        {/* TAB 3: Activity & 3D Lab Progress */}
+        {activeTab === 'progress' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Guided 3D Circuit Lab Challenges Checklist */}
+            <section className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#0F172A]">
+                    Guided 3D Lab Challenges
+                  </h2>
+                  <p className="text-xs text-[#64748B] mt-0.5">
+                    Completed challenges sync automatically to your teacher&apos;s roster.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold text-[#005A64] tabular-nums">
+                  {effectiveCompletedIds.size} / {CIRCUIT_CHALLENGES.length} Complete
+                </span>
+              </div>
+
+              <div className="divide-y divide-[#E2E8F0]">
+                {CIRCUIT_CHALLENGES.map((ch) => {
+                  const done = effectiveCompletedIds.has(ch.id);
+                  return (
+                    <div
+                      key={ch.id}
+                      className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#F8FAFC] transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-4 h-4 shrink-0 ${
+                              done ? 'text-[#16A34A]' : 'text-[#CBD5E1]'
+                            }`}
+                          />
+                          <span className="text-sm font-semibold text-[#0F172A] truncate">
+                            {ch.number}. {ch.title}
+                          </span>
+                        </div>
+                        <div className="pl-6 mt-0.5 text-xs text-[#64748B]">
+                          {ch.difficulty} · {done ? 'Completed' : 'Not completed yet'}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenCircuitLab()}
+                        className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F1F5F9] text-xs font-semibold text-[#334155] whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {done ? 'Review in 3D Lab' : 'Start Lab'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Chronological Recorded Work Timeline */}
+            <section className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+                <h2 className="font-display text-base font-bold text-[#0F172A]">
+                  Recorded Work Activity
+                </h2>
+                <span className="font-mono text-xs text-[#64748B] tabular-nums">
+                  {activityEvents.length} events
+                </span>
+              </div>
+
+              {activityEvents.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <Clock className="w-6 h-6 text-[#94A3B8] mx-auto" />
+                  <p className="text-sm font-semibold text-[#0F172A]">No recorded activity yet</p>
+                  <p className="text-xs text-[#64748B]">
+                    Save a Blockly sketch, build a 3D UNO R4 circuit, or finish a lab challenge to
+                    see your work timeline here.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E2E8F0] max-h-[420px] overflow-y-auto">
+                  {activityEvents.map((ev) => (
+                    <div key={ev.id} className="px-5 py-3 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#0F172A] truncate">
+                          {ev.title}
+                        </span>
+                        <span className="font-mono text-[11px] text-[#64748B] tabular-nums shrink-0">
+                          {new Date(ev.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#475569]">
+                        {ev.detail || ev.kind.replace('_', ' ')} ·{' '}
+                        {BOARD_PROFILES[ev.boardId]?.shortLabel ?? ev.boardId}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* Quick-Start Classroom Templates (Organized by Class 5–10) */}
         <section className="pt-4 border-t border-[#E2DDD3] space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#1E293B]">
-              Start from a Template
-            </h2>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#1E293B]">
+                Class-Wise Starter Templates
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                {templateClassFilter === 'all'
+                  ? `Showing all ${STARTER_PROJECTS.length} Arduino projects across Classes 5–10`
+                  : `${TEMPLATE_CLASSES.find((c) => c.id === templateClassFilter)?.label} · ${TEMPLATE_CLASSES.find((c) => c.id === templateClassFilter)?.themeTitle}`}
+              </p>
+            </div>
             <span className="text-xs text-[#64748B]">One click creates an editable sketch</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            {STARTER_PROJECTS.map((starter) => (
+          {/* Class Filter Tabs */}
+          <div
+            role="tablist"
+            aria-label="Filter templates by class"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+          >
+            {TEMPLATE_CLASSES.map((cls) => {
+              const isSelected = templateClassFilter === cls.id;
+              const isMyClass = studentDefaultTemplateClass === cls.id;
+              return (
+                <button
+                  key={cls.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setTemplateClassFilter(cls.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                    isSelected
+                      ? 'bg-[#005F6B] text-white border-[#005F6B] shadow-xs'
+                      : 'bg-white text-[#334155] border-[#E2DDD3] hover:border-[#005F6B]/50 hover:text-[#0F172A]'
+                  }`}
+                >
+                  <span>{cls.label}</span>
+                  {isMyClass && (
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-[#CCFBF1] text-[#005F6B]'
+                      }`}
+                    >
+                      You
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={templateClassFilter === 'all'}
+              onClick={() => setTemplateClassFilter('all')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                templateClassFilter === 'all'
+                  ? 'bg-[#1E293B] text-white border-[#1E293B]'
+                  : 'bg-white text-[#475569] border-[#E2DDD3] hover:border-[#94A3B8]'
+              }`}
+            >
+              <span>All ({STARTER_PROJECTS.length})</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {(templateClassFilter === 'all'
+              ? STARTER_PROJECTS
+              : STARTER_PROJECTS.filter((s) => s.classId === templateClassFilter)
+            ).map((starter) => (
               <button
                 key={starter.id}
                 type="button"
                 onClick={() => onNewProject(starter.id)}
-                className="text-left p-4 rounded-2xl bg-white border border-[#E2DDD3] hover:border-[#F97316] transition-all space-y-1.5 cursor-pointer"
+                className="text-left p-4 rounded-2xl bg-white border border-[#E2DDD3] hover:border-[#F97316] hover:shadow-sm transition-all flex flex-col justify-between gap-2.5 cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#F97316]">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Template</span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#F97316]">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{starter.classLabel}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#475569]">
+                      {starter.difficulty}
+                    </span>
+                  </div>
+                  <div className="font-display text-sm font-bold text-[#1E293B]">
+                    {starter.name}
+                  </div>
+                  <div className="text-xs text-[#64748B] leading-snug">{starter.subtitle}</div>
                 </div>
-                <div className="font-display text-sm font-bold text-[#1E293B]">{starter.name}</div>
-                <div className="text-xs text-[#64748B] leading-snug">{starter.subtitle}</div>
+                <div className="flex flex-wrap items-center gap-1 pt-1">
+                  {starter.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-[#FAF8F4] border border-[#E2DDD3] text-[#475569]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
               </button>
             ))}
           </div>

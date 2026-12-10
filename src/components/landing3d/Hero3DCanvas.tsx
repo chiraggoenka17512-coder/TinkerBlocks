@@ -633,11 +633,15 @@ export function Hero3DCanvas({
       const camDescend = easeInOutCubic(clamp01((t - 3.2) / 3.2));
       const idleWeight = easeInOutCubic(clamp01((t - 6.0) / 1.4));
 
-      const aspect = Math.max(0.6, viewportW / Math.max(1, viewportH));
+      const rawAspect = viewportW / Math.max(1, viewportH);
+      const aspect = Math.max(0.6, rawAspect);
       // Desktop side-by-side kicks in cleanly above 960px; narrower screens stay centered above bottom cards
       const desktopFactor = clamp01((viewportW - 920) / 160);
       // Slight extra zoom-out on squarer desktop windows (e.g. 1024x768) so hardware stays strictly clear of left text
       const narrowDesktopBoost = desktopFactor * clamp01((1.58 - aspect) / 0.45) * 4.8;
+      // Portrait phone & tablet framing boost (strictly 0 on laptop/desktop >= 1024px)
+      const mobilePortraitFactor =
+        viewportW < 1024 ? clamp01((1.25 - Math.min(1.25, rawAspect)) / 0.78) : 0;
 
       // Keyframe 1: Hero Arrival (preserves exact existing 30° FOV intro -> settled 3/4 view)
       const k1Az = THREE.MathUtils.lerp(Math.PI * 0.25, Math.PI * 0.16, camDescend);
@@ -646,48 +650,48 @@ export function Hero3DCanvas({
         THREE.MathUtils.degToRad(23),
         camDescend,
       );
-      const k1Rad = THREE.MathUtils.lerp(18.5, 13.8, camDescend);
+      const k1Rad = THREE.MathUtils.lerp(18.5, 13.8, camDescend) + mobilePortraitFactor * 7.5;
       const k1Fov = 30.0;
       const k1ShiftNdc = 0.0;
-      const k1LookY = THREE.MathUtils.lerp(0.15, 0.42, camDescend);
+      const k1LookY = THREE.MathUtils.lerp(0.15, 0.42, camDescend) - mobilePortraitFactor * 0.45;
       const k1LookZ = 0.0;
 
       // Keyframe 2: Mostly-2D Overhead Top View (20° telephoto FOV, 82.5° elevation) on center-right
       // shiftNdc = 0.40 with closer radius eliminates empty middle gap while keeping a crisp gutter after left editorial copy
       const k2Az = 0.0;
       const k2El = THREE.MathUtils.degToRad(82.5);
-      const k2Rad = 25.0 + narrowDesktopBoost;
-      const k2Fov = 20.0;
+      const k2Rad = 25.0 + narrowDesktopBoost + mobilePortraitFactor * 9.5;
+      const k2Fov = 20.0 + mobilePortraitFactor * 4.0;
       const k2ShiftNdc = 0.40 * desktopFactor;
       const k2LookY = 0.25;
-      const k2LookZ = 0.0;
+      const k2LookZ = 0.0 + mobilePortraitFactor * 2.2;
 
       // Keyframe 3: Mostly-2D Overhead Follow watching DuPont wires pin into Uno & emerge downward (+Z)
       const k3Az = THREE.MathUtils.degToRad(1.8);
       const k3El = THREE.MathUtils.degToRad(79.5);
-      const k3Rad = 28.4 + narrowDesktopBoost;
-      const k3Fov = 20.0;
+      const k3Rad = 28.4 + narrowDesktopBoost + mobilePortraitFactor * 10.5;
+      const k3Fov = 20.0 + mobilePortraitFactor * 4.0;
       const k3ShiftNdc = 0.39 * desktopFactor;
       const k3LookY = 0.42;
-      const k3LookZ = 2.8;
+      const k3LookZ = 2.8 + mobilePortraitFactor * 2.3;
 
       // Keyframe 4: Mostly-2D Overhead over Curing Solderless Breadboard & 3 Glowing LEDs (center-right)
       const k4Az = THREE.MathUtils.degToRad(2.2);
       const k4El = THREE.MathUtils.degToRad(78.5);
-      const k4Rad = 29.0 + narrowDesktopBoost;
-      const k4Fov = 20.0;
+      const k4Rad = 29.0 + narrowDesktopBoost + mobilePortraitFactor * 10.5;
+      const k4Fov = 20.0 + mobilePortraitFactor * 4.0;
       const k4ShiftNdc = 0.385 * desktopFactor;
       const k4LookY = 0.35;
-      const k4LookZ = 7.35;
+      const k4LookZ = 7.35 + mobilePortraitFactor * 2.4;
 
       // Keyframe 5: Horizontal Panoramic Finale (-90° azimuth -> Uno on LEFT, wires flowing horizontally,
       // glowing 3-LED Breadboard on RIGHT) lifted into the upper ~66% cleanly above the finale CTA strip
       const k5Az = -Math.PI / 2;
       const k5El = THREE.MathUtils.degToRad(60.0);
-      const k5Rad = 29.2 + narrowDesktopBoost * 0.45;
-      const k5Fov = 23.0;
+      const k5Rad = 29.2 + narrowDesktopBoost * 0.45 + mobilePortraitFactor * 21.5;
+      const k5Fov = 23.0 + mobilePortraitFactor * 8.5;
       const k5ShiftNdc = 0.0;
-      const k5LookX = -1.62;
+      const k5LookX = -1.62 - mobilePortraitFactor * 2.35;
       const k5LookY = 0.35;
       const k5LookZ = 3.65;
 

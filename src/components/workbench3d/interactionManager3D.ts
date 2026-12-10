@@ -18,6 +18,7 @@ export interface HoverStatePayload {
   hoveredCustomLedId: string | null;
   hoveredCustomPotId: string | null;
   hoveredSlideSwitchId: string | null;
+  hoveredMultimeterDialId: string | null;
   hoveredPotPin: AnalogPinName | null;
   hoveredUltrasonic: boolean;
   hoveredSocketId: string | null;
@@ -34,6 +35,7 @@ export interface InteractionTargetCallbacks {
   onCustomLedToggle?: (customId: string) => void;
   onCustomPotChange?: (customId: string, value: number) => void;
   onSlideSwitchToggle?: (idOrPin: string) => void;
+  onMultimeterModeCycle?: (customId: string) => void;
   onPotChange: (analogPin: AnalogPinName, value: number) => void;
   onUltrasonicDistanceChange: (cm: number) => void;
   onWireToggle: (wireId: string) => void;
@@ -47,6 +49,7 @@ export interface InteractionTargetCallbacks {
 export interface InteractionManagerHandle {
   setInteractiveTargets: (targets: THREE.Object3D[]) => void;
   setInteractionMode: (mode: WorkbenchMode, tool: BuildTool) => void;
+  setVisibleSurfaces: (showBoard: boolean, showBreadboard: boolean) => void;
   setUltrasonicRailBounds: (originZ: number, length: number) => void;
   syncAnalogValue: (pin: AnalogPinName, val: number) => void;
   syncCustomPotValue: (customId: string, val: number) => void;
@@ -78,6 +81,8 @@ export function createInteractionManager3D(params: {
   let targets: THREE.Object3D[] = [];
   let workbenchMode: WorkbenchMode = 'autowire';
   let buildTool: BuildTool = 'select';
+  let allowUnoSockets = true;
+  let allowBbSockets = true;
   let railOriginZ = 2.9;
   let railLength = 4.6;
 
@@ -125,17 +130,20 @@ export function createInteractionManager3D(params: {
   const pickSocket = (e: PointerEvent): { socketId: string | null; cursorWorld: THREE.Vector3 | null } => {
     updateNdc(e);
     raycaster.setFromCamera(_pointerNdc, camera);
-    const hitUno = raycaster.ray.intersectPlane(_unoHeaderPlane, _unoHit);
+    const hitUno = allowUnoSockets ? raycaster.ray.intersectPlane(_unoHeaderPlane, _unoHit) : null;
     const hitOff = raycaster.ray.intersectPlane(_offboardPlane, _offboardHit);
-    const hitBb = raycaster.ray.intersectPlane(_bbTopPlane, _bbHit);
+    const hitBb = allowBbSockets ? raycaster.ray.intersectPlane(_bbTopPlane, _bbHit) : null;
     const nearest = findNearestSocketAtPoint(hitUno, hitBb, hitOff);
+    const hitTable = raycaster.ray.intersectPlane(_tablePlane, _planeHit);
     const cursorWorld = nearest
       ? nearest.pos.clone()
       : hitBb
         ? hitBb.clone()
         : hitUno
           ? hitUno.clone()
-          : null;
+          : hitTable
+            ? hitTable.clone()
+            : null;
     return { socketId: nearest?.id ?? null, cursorWorld };
   };
 
@@ -143,17 +151,27 @@ export function createInteractionManager3D(params: {
     if (e.button !== 0) return;
 
     const hit = pickTarget(e);
-    const { socketId } = pickSocket(e);
+    const hitKind = hit?.userData?.interactiveType as string | undefined;
+    const chassisSocketId =
+      hitKind === 'chassis_socket' && typeof hit?.userData?.socketId === 'string'
+        ? hit.userData.socketId
+        : null;
+    const { socketId: benchSocketId } =
+      workbenchMode === 'robotics' ? { socketId: null } : pickSocket(e);
+    const socketId = chassisSocketId ?? benchSocketId;
     pointerDownInfo = { x: e.clientX, y: e.clientY, hit, socketId };
 
-    // In Wire or Delete tool in Build Mode, never intercept drags as button/pot drags
-    if (workbenchMode === 'build' && (buildTool === 'wire' || buildTool === 'delete')) {
+    // In Wire or Delete tool in Build or Robotics Mode, never intercept drags as button/pot drags
+    if (
+      (workbenchMode === 'build' || workbenchMode === 'robotics') &&
+      (buildTool === 'wire' || buildTool === 'delete')
+    ) {
       return;
     }
 
     if (!hit) return;
 
-    const kind = hit.userData?.interactiveType as string | undefined;
+    const kind = hitKind;
     if (kind === 'button') {
       const pin = Number(hit.userData.pin);
       activeDrag = { kind: 'button', pin };
@@ -229,7 +247,8 @@ export function createInteractionManager3D(params: {
     }
 
     const now = performance.now();
-    const minInterval = workbenchMode === 'build' && buildTool === 'wire' ? 18 : 35;
+    const isInteractiveEditMode = workbenchMode === 'build' || workbenchMode === 'robotics';
+    const minInterval = isInteractiveEditMode && buildTool === 'wire' ? 18 : 35;
     if (now - lastHoverCheck < minInterval) return;
     lastHoverCheck = now;
 
@@ -241,8 +260,8 @@ export function createInteractionManager3D(params: {
 
     const hit = pickTarget(e);
     const kind = hit?.userData?.interactiveType as string | undefined;
-    const isWireTool = workbenchMode === 'build' && buildTool === 'wire';
-    const isDeleteTool = workbenchMode === 'build' && buildTool === 'delete';
+    const isWireTool = isInteractiveEditMode && buildTool === 'wire';
+    const isDeleteTool = isInteractiveEditMode && buildTool === 'delete';
 
     const hoverReset = !isWireTool && !isDeleteTool && kind === 'uno_reset';
     const hoveredWireId = kind === 'wire' ? String(hit!.userData.wireId) : null;
@@ -257,8 +276,13 @@ export function createInteractionManager3D(params: {
     const hoveredCustomPotId =
       !isWireTool && kind === 'custom_pot' ? String(hit!.userData.customId) : null;
     const hoveredSlideSwitchId =
-      !isWireTool && (kind === 'slideswitch' || kind === 'custom_slideswitch')
-        ? String(hit!.userData.customId ?? `pin:${hit!.userData.pin}`)
+      !isWireTool &&
+      (kind === 'slideswitch' || kind === 'custom_slideswitch' || kind === 'slide_switch')
+        ? String(hit!.userData.customId ?? hit!.userData.slideSwitchId ?? `pin:${hit!.userData.pin}`)
+        : null;
+    const hoveredMultimeterDialId =
+      !isWireTool && kind === 'multimeter_dial' && hit?.userData?.customId
+        ? String(hit.userData.customId)
         : null;
     const hoveredPotPin =
       !isWireTool && kind === 'potentiometer' ? (hit!.userData.analogPin as AnalogPinName) : null;
@@ -274,10 +298,23 @@ export function createInteractionManager3D(params: {
           : rawLabelPos
         : null;
 
-    // Detect hover over any Arduino header socket, Breadboard tie-point hole, or Servo offboard terminal
+    // Detect hover over any Arduino header socket, Breadboard tie-point hole, Offboard terminal, or Robot Chassis pin
     let hoveredSocketId: string | null = null;
     let cursorWorldPos: THREE.Vector3 | null = null;
-    if (isWireTool || (!hoveredPotPin && !hoveredCustomPotId && !hoveredUltrasonic && !hoverReset)) {
+    if (workbenchMode === 'robotics') {
+      if (kind === 'chassis_socket' && typeof hit?.userData?.socketId === 'string') {
+        hoveredSocketId = hit.userData.socketId;
+        cursorWorldPos = hit.getWorldPosition(new THREE.Vector3());
+      } else {
+        updateNdc(e);
+        raycaster.setFromCamera(_pointerNdc, camera);
+        const hitDeck = raycaster.ray.intersectPlane(_offboardPlane, _offboardHit);
+        cursorWorldPos = hitDeck ? hitDeck.clone() : null;
+      }
+    } else if (
+      isWireTool ||
+      (!hoveredPotPin && !hoveredCustomPotId && !hoveredUltrasonic && !hoverReset)
+    ) {
       const picked = pickSocket(e);
       hoveredSocketId = picked.socketId;
       cursorWorldPos = picked.cursorWorld;
@@ -292,6 +329,7 @@ export function createInteractionManager3D(params: {
       hoverReset ||
       hoveredWireId ||
       hoveredStudentWireId ||
+      hoveredSocketId ||
       hoveredButtonPin !== null ||
       hoveredCustomButtonId !== null ||
       hoveredCustomLedId !== null ||
@@ -317,6 +355,7 @@ export function createInteractionManager3D(params: {
       hoveredCustomLedId,
       hoveredCustomPotId,
       hoveredSlideSwitchId,
+      hoveredMultimeterDialId,
       hoveredPotPin,
       hoveredUltrasonic,
       hoveredSocketId,
@@ -338,6 +377,7 @@ export function createInteractionManager3D(params: {
       hoveredCustomLedId: null,
       hoveredCustomPotId: null,
       hoveredSlideSwitchId: null,
+      hoveredMultimeterDialId: null,
       hoveredPotPin: null,
       hoveredUltrasonic: false,
       hoveredSocketId: null,
@@ -370,7 +410,7 @@ export function createInteractionManager3D(params: {
     if (allowClick && pointerDownInfo) {
       const dist = Math.hypot(e.clientX - pointerDownInfo.x, e.clientY - pointerDownInfo.y);
       if (dist <= 7) {
-        if (workbenchMode === 'build') {
+        if (workbenchMode === 'build' || workbenchMode === 'robotics') {
           if (buildTool === 'wire') {
             if (pointerDownInfo.socketId) {
               callbacks.onSocketClick?.(pointerDownInfo.socketId);
@@ -384,15 +424,24 @@ export function createInteractionManager3D(params: {
               callbacks.onDeleteStudentPart?.(String(hit.userData.customId));
             }
           } else {
-            // Select / Interact tool in Build Mode
+            // Select / Interact tool in Build or Robotics Mode
             const hit = pointerDownInfo.hit;
             const kind = hit?.userData?.interactiveType as string | undefined;
             if (kind === 'uno_reset') {
               callbacks.onUnoResetClick();
-            } else if (kind === 'custom_slideswitch' && hit?.userData?.customId) {
-              const cid = String(hit.userData.customId);
+            } else if (
+              (kind === 'custom_slideswitch' || kind === 'slide_switch') &&
+              (hit?.userData?.customId || hit?.userData?.slideSwitchId)
+            ) {
+              const cid = String(hit.userData.customId ?? hit.userData.slideSwitchId);
               callbacks.onSelectStudentPart?.(cid);
               callbacks.onSlideSwitchToggle?.(cid);
+            } else if (kind === 'multimeter_dial' && hit?.userData?.customId) {
+              const cid = String(hit.userData.customId);
+              callbacks.onSelectStudentPart?.(cid);
+              callbacks.onMultimeterModeCycle?.(cid);
+            } else if (kind === 'chassis_socket' && pointerDownInfo.socketId) {
+              callbacks.onSocketClick?.(pointerDownInfo.socketId);
             } else if (hit?.userData?.customId) {
               callbacks.onSelectStudentPart?.(String(hit.userData.customId));
             } else if (pointerDownInfo.socketId) {
@@ -437,6 +486,10 @@ export function createInteractionManager3D(params: {
     setInteractionMode: (mode, tool) => {
       workbenchMode = mode;
       buildTool = tool;
+    },
+    setVisibleSurfaces: (showBoard, showBreadboard) => {
+      allowUnoSockets = showBoard;
+      allowBbSockets = showBreadboard;
     },
     setUltrasonicRailBounds: (originZ, length) => {
       railOriginZ = originZ;

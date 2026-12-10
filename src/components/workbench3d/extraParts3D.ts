@@ -134,11 +134,27 @@ export function createLcd16023D(params: {
     standTilt.add(r);
   });
 
-  // Matte-black metal bezel
-  const bezelMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x141820, roughness: 0.55, metalness: 0.25 }),
+  // Rear PCF8574 I2C Backpack PCB + blue contrast trimmer potentiometer
+  const i2cBack = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.45, 0.96, 0.18)),
+    track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.12 })),
   );
-  const bezel = new THREE.Mesh(track(new THREE.BoxGeometry(3.55, 1.24, 0.22)), bezelMat);
+  i2cBack.position.set(-0.35, -0.04, -0.16);
+  i2cBack.castShadow = true;
+  standTilt.add(i2cBack);
+
+  const trimPot = new THREE.Mesh(
+    track(new THREE.BoxGeometry(0.42, 0.42, 0.22)),
+    track(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.36 })),
+  );
+  trimPot.position.set(0.42, 0.08, -0.3);
+  standTilt.add(trimPot);
+
+  // Matte-black brushed metal bezel
+  const bezelMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.34, metalness: 0.65 }),
+  );
+  const bezel = new THREE.Mesh(track(new THREE.BoxGeometry(3.58, 1.26, 0.22)), bezelMat);
   bezel.position.set(0, 0.02, 0.12);
   bezel.castShadow = true;
   standTilt.add(bezel);
@@ -524,6 +540,25 @@ export function createLdr3D(params: {
   disc.castShadow = true;
   group.add(disc);
 
+  // Clear glossy epoxy lens dome sealing the serpentine CdS cell
+  const epoxyDome = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42)),
+    track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.32,
+        roughness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        depthWrite: false,
+      }),
+    ),
+  );
+  epoxyDome.position.set(midX, baseY + 0.38, midZ);
+  epoxyDome.scale.set(1, 0.42, 1);
+  group.add(epoxyDome);
+
   const labelHitMesh = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 16)),
     track(new THREE.MeshBasicMaterial({ visible: false })),
@@ -617,6 +652,15 @@ export function createDht113D(params: {
     new THREE.MeshPhysicalMaterial({ map: gridTex, roughness: 0.4, clearcoat: 0.35 }),
   );
 
+  // Miniature PCB carrier & black 3-pin header shroud under DHT11 vented cage
+  const carrierPcb = new THREE.Mesh(
+    track(new THREE.BoxGeometry(1.06, 0.09, 0.56)),
+    track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.1 })),
+  );
+  carrierPcb.position.set(cx, baseY + 0.16, cz);
+  carrierPcb.castShadow = true;
+  group.add(carrierPcb);
+
   const housing = new THREE.Mesh(track(new THREE.BoxGeometry(0.96, 0.84, 0.44)), [
     blueSideMat,
     blueSideMat,
@@ -625,7 +669,7 @@ export function createDht113D(params: {
     blueFrontMat,
     blueSideMat,
   ]);
-  housing.position.set(cx, baseY + 0.56, cz);
+  housing.position.set(cx, baseY + 0.6, cz);
   housing.castShadow = true;
   housing.receiveShadow = true;
   group.add(housing);

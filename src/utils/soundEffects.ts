@@ -201,6 +201,55 @@ class SoundEffectsManager {
     this.continuousOsc = null;
     this.continuousGain = null;
   }
+
+  /** Playful, kid-safe "pop/fizz" sound when Magic Smoke triggers on an overloaded component */
+  public playMagicSmokePop(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Short snappy pop (pitch-dropped triangle transient)
+    const osc = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+    popGain.gain.setValueAtTime(0.001, now);
+    popGain.gain.linearRampToValueAtTime(0.14, now + 0.006);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(popGain);
+    popGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+
+    // 2. Soft fizz hiss (band-passed noise burst)
+    const dur = 0.28;
+    const sampleCount = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.42));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const fizzGain = ctx.createGain();
+    fizzGain.gain.setValueAtTime(0.001, now + 0.02);
+    fizzGain.gain.linearRampToValueAtTime(0.085, now + 0.045);
+    fizzGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+
+    noise.connect(filter);
+    filter.connect(fizzGain);
+    fizzGain.connect(ctx.destination);
+    noise.start(now + 0.015);
+    noise.stop(now + dur + 0.04);
+  }
 }
 
 export const soundEffects = new SoundEffectsManager();

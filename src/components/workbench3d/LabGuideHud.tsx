@@ -50,7 +50,9 @@ export function LabGuideHud({
   studentWires,
   onLoadChallengeBlocks,
 }: LabGuideHudProps) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   const [showHint, setShowHint] = useState(false);
 
   const challengeIndex = Math.max(
@@ -76,7 +78,7 @@ export function LabGuideHud({
       {topDiagnostic && (
         <div
           role="status"
-          className={`pointer-events-auto absolute top-[54px] left-1/2 -translate-x-1/2 z-20 max-w-[min(520px,calc(100vw-340px))] px-3 py-1.5 rounded-[7px] border shadow-md flex items-center gap-2 text-[11px] ${
+          className={`pointer-events-auto absolute top-[96px] lg:top-[54px] left-1/2 -translate-x-1/2 z-20 w-[calc(100vw-24px)] sm:w-auto sm:max-w-[440px] lg:max-w-[min(520px,calc(100vw-340px))] px-3 py-1.5 rounded-[7px] border shadow-md flex items-center gap-2 text-[11px] ${
             topDiagnostic.severity === 'error'
               ? 'bg-[#2A1015] border-[#EF4444] text-[#FEE2E2]'
               : topDiagnostic.severity === 'warning'
@@ -104,7 +106,11 @@ export function LabGuideHud({
       )}
 
       {/* Top-Left Collapsible Lab Guide (Guided Challenges vs. Free Sandbox) */}
-      <div className="pointer-events-auto absolute top-[50px] left-3 z-10 w-[308px] max-w-[calc(100vw-240px)] rounded-[8px] bg-[#0F172A] border border-[#243447] shadow-md overflow-hidden">
+      <div
+        className={`pointer-events-auto absolute top-[48px] lg:top-[50px] left-2.5 lg:left-3 rounded-[8px] bg-[#0F172A] border border-[#243447] shadow-md overflow-hidden lg:z-10 lg:w-[308px] lg:max-w-[calc(100vw-240px)] ${
+          open ? 'z-30 w-[calc(100vw-20px)] sm:w-[320px]' : 'z-10 w-auto'
+        }`}
+      >
         {/* Header Bar */}
         <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[#243447] bg-[#131C28]">
           <div className="flex items-center gap-1 bg-[#0B121D] p-0.5 rounded-[5px] border border-[#1E293B]">

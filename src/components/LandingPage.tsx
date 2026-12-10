@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Box, Code2, LogIn, Volume2, VolumeX } from 'lucide-react';
-import { STARTER_PROJECTS } from '../arduino/starterProjects';
+import { FEATURED_STARTER_PROJECTS } from '../arduino/starterProjects';
 import {
   Hero3DCanvas,
   type IntroHudProgress,
@@ -10,7 +10,7 @@ import { StudioSoundEngine } from './landing3d/soundEngine';
 
 interface LandingPageProps {
   authBusy: boolean;
-  onSignInWithGoogle: () => Promise<void>;
+  onOpenClassroomPortal: (tab?: 'student' | 'teacher') => void;
   onEnterGuestMode: (starterId?: string) => void;
   onOpenCircuitLab: () => void;
 }
@@ -280,7 +280,7 @@ function usePrefersReducedMotion(): boolean {
 
 export function LandingPage({
   authBusy,
-  onSignInWithGoogle,
+  onOpenClassroomPortal,
   onEnterGuestMode,
   onOpenCircuitLab,
 }: LandingPageProps) {
@@ -381,9 +381,9 @@ export function LandingPage({
       {/* =====================================================================
           CLEAN 4-CORNER STUDIO HUD (NEVER OBSTRUCTED BY SCROLLING CONTENT)
          ===================================================================== */}
-      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-5 sm:p-8 lg:p-10">
+      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3.5 sm:p-6 lg:p-10 pb-safe lg:pb-10">
         {/* TOP ROW: Wordmark (Left) & Opening Mission (Right, fades cleanly on scroll) */}
-        <div className="flex items-start justify-between gap-8">
+        <div className="flex items-start justify-between gap-4 lg:gap-8">
           <div
             className="pointer-events-auto transition-opacity duration-300"
             style={{ opacity: hudProgress.titleOpacity }}
@@ -397,7 +397,7 @@ export function LandingPage({
               className="inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-sm"
             >
               <span
-                className="block font-display text-2xl sm:text-3xl md:text-[34px] font-black tracking-[0.06em] text-white leading-none select-none"
+                className="block font-display text-xl sm:text-3xl lg:text-[34px] font-black tracking-[0.06em] text-white leading-none select-none"
                 style={{
                   textShadow:
                     '0 0 18px rgba(255,255,255,0.65), 0 0 34px rgba(205,228,255,0.4)',
@@ -407,7 +407,7 @@ export function LandingPage({
               </span>
             </a>
 
-            <div className="mt-2 font-mono text-[11px] leading-[1.45] tracking-[0.02em] text-[#2F3644]/85 select-none">
+            <div className="mt-1.5 sm:mt-2 font-mono text-[10px] sm:text-[11px] leading-[1.45] tracking-[0.02em] text-[#2F3644]/85 select-none">
               TinkerBlocks Studio · Hardware Lab
             </div>
           </div>
@@ -415,7 +415,7 @@ export function LandingPage({
           <div className="hidden sm:grid justify-items-end text-right">
             {/* Act 1 Opening Mission Copy (fades out on scroll) */}
             <div
-              className="col-start-1 row-start-1 max-w-[300px] transition-opacity duration-500"
+              className="col-start-1 row-start-1 max-w-[260px] lg:max-w-[300px] transition-opacity duration-500"
               style={{
                 opacity: hudProgress.secondaryHudOpacity * heroHudFade,
               }}
@@ -424,7 +424,7 @@ export function LandingPage({
                 Browser Hardware Studio
               </div>
               <p
-                className="mt-2 text-[13px] leading-[1.55] text-white font-medium"
+                className="mt-2 text-[12.5px] lg:text-[13px] leading-[1.55] text-white font-medium"
                 style={{
                   textShadow: '0 1px 12px rgba(40, 48, 62, 0.28)',
                 }}
@@ -441,10 +441,10 @@ export function LandingPage({
                 opacity: hudProgress.secondaryHudOpacity * stageReadoutFade,
               }}
             >
-              <div className="font-mono text-[12px] font-semibold tracking-[0.03em] text-[#111622]">
+              <div className="font-mono text-[11.5px] lg:text-[12px] font-semibold tracking-[0.03em] text-[#111622]">
                 {stageReadout.title}
               </div>
-              <div className="mt-1 font-mono text-[11px] tracking-[0.04em] text-[#2F3746] tabular-nums">
+              <div className="mt-1 font-mono text-[10.5px] lg:text-[11px] tracking-[0.04em] text-[#2F3746] tabular-nums">
                 {stageReadout.spec}
               </div>
             </div>
@@ -452,13 +452,13 @@ export function LandingPage({
         </div>
 
         {/* BOTTOM ROW: Scroll Prompt + Sound Toggle (Left) | Quick Controls + Chapter Counter (Right) */}
-        <div className="flex items-end justify-between gap-6">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4 lg:gap-6">
           <div
-            className="pointer-events-auto font-mono transition-opacity duration-500"
+            className="pointer-events-auto font-mono transition-opacity duration-500 flex items-center justify-between sm:block"
             style={{ opacity: hudProgress.secondaryHudOpacity }}
           >
             <div
-              className="text-[11px] sm:text-xs leading-[1.5] text-white/95 transition-opacity duration-300"
+              className="hidden sm:block text-[11px] sm:text-xs leading-[1.5] text-white/95 transition-opacity duration-300"
               style={{ opacity: heroHudFade }}
             >
               Scroll down to
@@ -470,23 +470,34 @@ export function LandingPage({
               type="button"
               onClick={handleToggleSound}
               aria-pressed={soundOn}
-              className="mt-3 inline-flex items-center gap-2 text-[11px] sm:text-xs text-[#1E2532] hover:text-[#0B0F17] border-b border-[#141923]/25 hover:border-[#141923]/70 pb-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+              className="sm:mt-3 inline-flex items-center gap-1.5 lg:gap-2 px-3 py-2 sm:px-3.5 sm:py-2 lg:px-4 lg:py-2.5 rounded-[8px] bg-white/88 hover:bg-white border border-[#141923]/25 text-xs lg:text-sm font-bold text-[#111622] shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
             >
               {soundOn ? (
-                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <Volume2 className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 text-[#005F6B]" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                <VolumeX className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 opacity-75" />
               )}
               <span className="whitespace-nowrap">Sound: {soundOn ? 'On' : 'Off'}</span>
             </button>
+
+            {/* Mobile-only chapter counter aligned across from Sound button */}
+            <div className="flex sm:hidden items-center gap-1.5 font-mono text-[10.5px] tracking-[0.04em] text-[#2F3746] select-none tabular-nums">
+              <span>{activeActMeta.code}/05</span>
+              <span aria-hidden="true">·</span>
+              <span>{activeActMeta.label}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-[#111622]">
+                {String(scrollPercent).padStart(2, '0')}%
+              </span>
+            </div>
           </div>
 
           <div
-            className="pointer-events-auto flex flex-col items-end gap-2 transition-opacity duration-500"
+            className="pointer-events-auto flex flex-col items-stretch sm:items-end gap-2 lg:gap-2.5 transition-opacity duration-500"
             style={{ opacity: hudProgress.secondaryHudOpacity }}
           >
             <div
-              className="flex flex-wrap items-center justify-end gap-2 transition-opacity duration-300"
+              className="grid grid-cols-3 sm:flex sm:flex-wrap items-center sm:justify-end gap-1.5 sm:gap-2 lg:gap-2.5 transition-opacity duration-300"
               style={{
                 opacity: finaleHudCtaFade,
                 pointerEvents: finaleHudCtaFade > 0.05 ? 'auto' : 'none',
@@ -495,33 +506,36 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onOpenCircuitLab}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#141923]/8 hover:bg-[#141923]/14 border border-[#141923]/20 text-[#111622] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-2.5 py-2.5 sm:px-4 sm:py-2.5 lg:px-5 lg:py-3 rounded-[8px] bg-white/92 hover:bg-white border border-[#141923]/25 text-[#111622] text-xs sm:text-sm lg:text-[15px] font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
               >
-                <Box className="w-3.5 h-3.5" />
-                <span>3D Circuit Lab</span>
+                <Box className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-[#005F6B] shrink-0" />
+                <span className="sm:hidden">3D Lab</span>
+                <span className="hidden sm:inline">3D Circuit Lab</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onEnterGuestMode()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#141923] hover:bg-[#1F2736] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-2.5 py-2.5 sm:px-4 sm:py-2.5 lg:px-5 lg:py-3 rounded-[8px] bg-[#141923] hover:bg-[#1F2736] text-white text-xs sm:text-sm lg:text-[15px] font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>Open Studio</span>
+                <Code2 className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+                <span className="sm:hidden">Studio</span>
+                <span className="hidden sm:inline">Open Studio</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => void onSignInWithGoogle()}
+                onClick={() => onOpenClassroomPortal('student')}
                 disabled={authBusy}
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 text-[#1E2532] hover:text-[#0B0F17] disabled:opacity-60 text-xs font-medium underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-2.5 py-2.5 sm:px-4 sm:py-2.5 lg:px-5 lg:py-3 rounded-[8px] bg-[#005F6B] hover:bg-[#004E58] border border-[#004650] text-white disabled:opacity-60 text-xs sm:text-sm lg:text-[15px] font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{authBusy ? 'Signing in...' : 'Sign in'}</span>
+                <LogIn className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+                <span className="sm:hidden">Sign In</span>
+                <span className="hidden sm:inline">Student / Teacher Login</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.04em] text-[#2F3746] select-none tabular-nums">
+            <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] tracking-[0.04em] text-[#2F3746] select-none tabular-nums">
               <span>{activeActMeta.code} / 05</span>
               <span aria-hidden="true">·</span>
               <span>{activeActMeta.label}</span>
@@ -575,96 +589,99 @@ export function LandingPage({
 
       {/* =====================================================================
           FIXED SAFE-ZONE EDITORIAL STAGE (ACTS 2-4 CROSSFADE CLEANLY IN PLACE)
-          Strictly bounded between top-[116px]/sm:top-[128px] (clear of TINKERBLOCKS
-          subtitle) and bottom-[82px] (clear of Sound / Quick Actions). Uses CSS Grid
-          stacking + my-auto so content NEVER overflows above the top safe edge.
+          On laptop/desktop (lg+): strictly bounded between top-[128px] and
+          bottom-[82px], borderless on the left alongside the right-shifted 3D board.
+          On phone & tablet (< lg): bottom-anchored frosted glass card clearly
+          separated below the upper-framed 3D UNO R4 hardware.
          ===================================================================== */}
-      <div className="fixed inset-x-0 top-[116px] sm:top-[128px] bottom-[82px] z-10 pointer-events-none flex flex-col px-6 sm:px-10 lg:px-12 xl:px-16 overflow-hidden">
-        <div className="my-auto grid w-full max-w-[440px] lg:max-w-[485px] xl:max-w-[535px] items-center">
+      <div className="fixed inset-x-0 top-[76px] sm:top-[104px] lg:top-[128px] bottom-[106px] sm:bottom-[92px] lg:bottom-[82px] z-10 pointer-events-none flex flex-col px-3.5 sm:px-8 lg:px-12 xl:px-16 overflow-hidden">
+        <div className="mt-auto lg:my-auto grid w-full max-w-full sm:max-w-[560px] lg:max-w-[485px] xl:max-w-[535px] sm:mx-auto lg:mx-0 items-end lg:items-center">
           {/* Chapter 01 (Act 2): Top-Down Uno */}
           <article
             aria-hidden={ch1.opacity < 0.05}
-            className={`col-start-1 row-start-1 ${ch1.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
+            className={`col-start-1 row-start-1 rounded-2xl bg-[#E5E9F0]/88 backdrop-blur-md border border-[#111622]/12 p-4 sm:p-5 shadow-lg lg:rounded-none lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0 lg:shadow-none ${ch1.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
             style={{
               opacity: ch1.opacity,
               transform: `translate3d(0, ${ch1.yPx}px, 0)`,
               willChange: 'opacity, transform',
             }}
           >
-            <div className="font-mono text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
+            <div className="font-mono text-[11px] lg:text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
               01. Visual Logic to Machine Code
             </div>
 
             <h2
-              className="mt-2.5 font-display text-[28px] sm:text-[34px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.06]"
+              className="mt-1.5 lg:mt-2.5 font-display text-[22px] sm:text-[28px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.08] lg:leading-[1.06]"
               style={{ textWrap: 'balance' }}
             >
               Snap visual blocks. Inspect real Arduino C++ live.
             </h2>
 
-            <p className="mt-3 text-[14px] sm:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.52] max-w-[44ch]">
+            <p className="mt-2 lg:mt-3 text-[13px] sm:text-[14.5px] lg:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.48] lg:leading-[1.52] max-w-[44ch]">
               Every block compiles deterministically into readable Arduino C++ and flash-ready
               firmware inside your browser—ready to simulate on Arduino UNO R4 or upload straight to
               your board.
             </p>
 
-            <dl className="mt-4 pt-3 border-t border-[#111622]/18 space-y-1.5 text-[12.5px] sm:text-[13px]">
-              <div className="flex items-baseline justify-between gap-4">
+            <dl className="mt-3 lg:mt-4 pt-2.5 lg:pt-3 border-t border-[#111622]/18 space-y-1 lg:space-y-1.5 text-[11.5px] sm:text-[12.5px] lg:text-[13px]">
+              <div className="flex items-baseline justify-between gap-3 lg:gap-4">
                 <dt className="font-semibold text-[#111622]">Arduino UNO R4 WiFi &amp; Minima</dt>
-                <dd className="font-mono text-[#323B4C] tabular-nums">RA4M1 · USB-C · 48 MHz</dd>
+                <dd className="font-mono text-[#323B4C] tabular-nums text-right">RA4M1 · USB-C</dd>
               </div>
-              <div className="flex items-baseline justify-between gap-4">
+              <div className="flex items-baseline justify-between gap-3 lg:gap-4">
                 <dt className="font-semibold text-[#111622]">ESP32 &amp; Wireless BLE</dt>
-                <dd className="font-mono text-[#323B4C]">Web Serial &amp; Web Bluetooth</dd>
+                <dd className="font-mono text-[#323B4C] text-right">Web Serial &amp; BLE</dd>
               </div>
-              <div className="flex items-baseline justify-between gap-4">
+              <div className="hidden sm:flex items-baseline justify-between gap-4">
                 <dt className="font-semibold text-[#111622]">Zero Desktop Install</dt>
                 <dd className="font-mono text-[#323B4C]">Instant In-Browser Compiler</dd>
               </div>
             </dl>
 
-            <LiveBlinkCodeStrip
-              active={ch1.opacity > 0.05}
-              reducedMotion={prefersReducedMotion}
-              telemetryRef={liveCircuitRef}
-            />
+            <div className="hidden sm:block">
+              <LiveBlinkCodeStrip
+                active={ch1.opacity > 0.05}
+                reducedMotion={prefersReducedMotion}
+                telemetryRef={liveCircuitRef}
+              />
+            </div>
           </article>
 
           {/* Chapter 02 (Act 3): DuPont Wires Pin & Route Outward */}
           <article
             aria-hidden={ch2.opacity < 0.05}
-            className={`col-start-1 row-start-1 ${ch2.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
+            className={`col-start-1 row-start-1 rounded-2xl bg-[#E5E9F0]/88 backdrop-blur-md border border-[#111622]/12 p-4 sm:p-5 shadow-lg lg:rounded-none lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0 lg:shadow-none ${ch2.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
             style={{
               opacity: ch2.opacity,
               transform: `translate3d(0, ${ch2.yPx}px, 0)`,
               willChange: 'opacity, transform',
             }}
           >
-            <div className="font-mono text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
+            <div className="font-mono text-[11px] lg:text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
               02. Pin-Accurate Jumper Routing
             </div>
 
             <h2
-              className="mt-2.5 font-display text-[28px] sm:text-[34px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.06]"
+              className="mt-1.5 lg:mt-2.5 font-display text-[22px] sm:text-[28px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.08] lg:leading-[1.06]"
               style={{ textWrap: 'balance' }}
             >
               Pin every wire directly to real GPIO headers.
             </h2>
 
-            <p className="mt-3 text-[14px] sm:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.52] max-w-[44ch]">
+            <p className="mt-2 lg:mt-3 text-[13px] sm:text-[14.5px] lg:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.48] lg:leading-[1.52] max-w-[44ch]">
               Route color-coded DuPont jumper harnesses from digital, PWM, analog, and power rails
               with automatic obstacle avoidance and live pin-level voltage probes.
             </p>
 
-            <div className="mt-5 pt-4 border-t border-[#111622]/18 space-y-2">
+            <div className="mt-3 lg:mt-5 pt-2.5 lg:pt-4 border-t border-[#111622]/18 space-y-1.5 lg:space-y-2">
               {WIRE_CHANNELS.map((ch) => (
                 <div
                   key={ch.pin}
-                  className="flex items-center justify-between gap-4 text-[13px] sm:text-sm"
+                  className="flex items-center justify-between gap-3 lg:gap-4 text-[12px] sm:text-[13px] lg:text-sm"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 lg:gap-3">
                     <span
-                      className="w-3 h-3 rounded-sm shrink-0"
+                      className="w-2.5 h-2.5 lg:w-3 lg:h-3 rounded-sm shrink-0"
                       style={{ backgroundColor: ch.color }}
                       aria-hidden="true"
                     />
@@ -672,7 +689,7 @@ export function LandingPage({
                       {ch.pin}
                     </span>
                   </div>
-                  <span className="text-[#323B4C]">{ch.role}</span>
+                  <span className="text-[#323B4C] text-right">{ch.role}</span>
                 </div>
               ))}
             </div>
@@ -681,31 +698,31 @@ export function LandingPage({
           {/* Chapter 03 (Act 4): Matte Breadboard + Resistors + 3 Glowing LEDs */}
           <article
             aria-hidden={ch3.opacity < 0.05}
-            className={`col-start-1 row-start-1 ${ch3.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
+            className={`col-start-1 row-start-1 rounded-2xl bg-[#E5E9F0]/88 backdrop-blur-md border border-[#111622]/12 p-4 sm:p-5 shadow-lg lg:rounded-none lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:p-0 lg:shadow-none ${ch3.interactive ? 'pointer-events-auto' : 'pointer-events-none'}`}
             style={{
               opacity: ch3.opacity,
               transform: `translate3d(0, ${ch3.yPx}px, 0)`,
               willChange: 'opacity, transform',
             }}
           >
-            <div className="font-mono text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
+            <div className="font-mono text-[11px] lg:text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
               03. Interactive 3D Breadboard Lab
             </div>
 
             <h2
-              className="mt-2.5 font-display text-[28px] sm:text-[34px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.06]"
+              className="mt-1.5 lg:mt-2.5 font-display text-[22px] sm:text-[28px] lg:text-[38px] xl:text-[44px] font-bold tracking-[-0.025em] text-[#111622] leading-[1.08] lg:leading-[1.06]"
               style={{ textWrap: 'balance' }}
             >
               Watch current flow through resistors and LEDs live.
             </h2>
 
-            <p className="mt-3 text-[14px] sm:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.52] max-w-[44ch]">
+            <p className="mt-2 lg:mt-3 text-[13px] sm:text-[14.5px] lg:text-[15.5px] xl:text-[16.5px] text-[#242C3B] leading-[1.48] lg:leading-[1.52] max-w-[44ch]">
               Wire 15 interactive components across configurable breadboards. The real-time net
               solver catches shorts, missing resistors, and reversed polarity before you build on
               physical hardware.
             </p>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11.5px] sm:text-xs text-[#323B4C] tabular-nums">
+            <div className="mt-2.5 lg:mt-3.5 flex flex-wrap items-center gap-x-2.5 lg:gap-x-3 gap-y-1 font-mono text-[11px] sm:text-[11.5px] lg:text-xs text-[#323B4C] tabular-nums">
               <span>220Ω Current Limiting</span>
               <span aria-hidden="true">·</span>
               <span>Live Oscilloscope</span>
@@ -713,18 +730,20 @@ export function LandingPage({
               <span>2D SVG Schematics</span>
             </div>
 
-            <LiveScopeMicroStrip
-              active={ch3.opacity > 0.05}
-              reducedMotion={prefersReducedMotion}
-              telemetryRef={liveCircuitRef}
-            />
+            <div className="hidden sm:block">
+              <LiveScopeMicroStrip
+                active={ch3.opacity > 0.05}
+                reducedMotion={prefersReducedMotion}
+                telemetryRef={liveCircuitRef}
+              />
+            </div>
 
-            <div className="mt-4 pt-3.5 border-t border-[#111622]/18">
+            <div className="mt-3 lg:mt-4 pt-3 lg:pt-3.5 border-t border-[#111622]/18">
               <button
                 type="button"
                 tabIndex={ch3.interactive ? 0 : -1}
                 onClick={onOpenCircuitLab}
-                className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-lg bg-[#141923] hover:bg-[#1F2736] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-5 py-3 lg:px-6 lg:py-3.5 rounded-[8px] bg-[#005F6B] hover:bg-[#004E58] text-white text-sm lg:text-base font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005F6B]"
               >
                 <Box className="w-4 h-4" />
                 <span>Launch 3D Circuit Lab</span>
@@ -737,12 +756,13 @@ export function LandingPage({
 
       {/* =====================================================================
           FIXED FINALE LAUNCH STRIP (ACT 5 — BORDERLESS CTA + HORIZONTAL LINKS)
-          Sits cleanly below the horizontal Uno -> Wires -> Breadboard panorama
-          and above the bottom HUD bar—zero white boxes, zero bento cards.
+          On laptop/desktop (lg+): borderless horizontal strip below panorama.
+          On phone & tablet (< lg): clean frosted card with 2x2 CTA grid and
+          horizontally scrollable Quick Starters so nothing clips off-screen.
          ===================================================================== */}
       <div
         aria-hidden={finale.opacity < 0.05}
-        className={`fixed inset-x-0 bottom-16 sm:bottom-20 z-10 flex justify-center px-6 sm:px-10 lg:px-14 ${
+        className={`fixed inset-x-0 bottom-[58px] sm:bottom-[68px] lg:bottom-20 z-10 flex justify-center px-3.5 sm:px-8 lg:px-14 ${
           finale.interactive ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
         style={{
@@ -751,70 +771,81 @@ export function LandingPage({
           willChange: 'opacity, transform',
         }}
       >
-        <div className="w-full max-w-6xl border-t border-[#111622]/20 pt-5">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="w-full max-w-6xl rounded-2xl bg-[#E5E9F0]/92 backdrop-blur-md border border-[#111622]/14 p-4 sm:p-5 shadow-lg max-h-[58dvh] overflow-y-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:border-t lg:border-[#111622]/20 lg:p-0 lg:pt-5 lg:shadow-none">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3.5 lg:gap-4">
             <div>
-              <div className="font-mono text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
+              <div className="font-mono text-[11px] lg:text-xs font-medium tracking-[0.04em] text-[#364052] tabular-nums">
                 04. Ready to Build
               </div>
               <h2
-                className="mt-1.5 font-display text-2xl sm:text-[32px] font-bold tracking-[-0.02em] text-[#111622] leading-[1.1]"
+                className="mt-1 lg:mt-1.5 font-display text-xl sm:text-2xl lg:text-[32px] font-bold tracking-[-0.02em] text-[#111622] leading-[1.12] lg:leading-[1.1]"
                 style={{ textWrap: 'balance' }}
               >
                 Open the 3D workbench or load a starter sketch.
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 lg:gap-3 shrink-0">
               <button
                 type="button"
                 tabIndex={finale.interactive ? 0 : -1}
                 onClick={onOpenCircuitLab}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#141923] hover:bg-[#1F2736] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-3 py-3 sm:px-5 lg:px-6 lg:py-3.5 rounded-[8px] bg-[#141923] hover:bg-[#1F2736] text-white text-xs sm:text-sm lg:text-base font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
               >
-                <Box className="w-4 h-4" />
-                <span>Open 3D Circuit Lab</span>
+                <Box className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">3D Circuit Lab</span>
+                <span className="hidden sm:inline">Open 3D Circuit Lab</span>
               </button>
               <button
                 type="button"
                 tabIndex={finale.interactive ? 0 : -1}
                 onClick={() => onEnterGuestMode()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#141923]/8 hover:bg-[#141923]/14 border border-[#141923]/22 text-[#111622] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-3 py-3 sm:px-5 lg:px-6 lg:py-3.5 rounded-[8px] bg-white/92 hover:bg-white border border-[#141923]/25 text-[#111622] text-xs sm:text-sm lg:text-base font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
               >
-                <Code2 className="w-4 h-4" />
-                <span>Start Coding Free</span>
+                <Code2 className="w-4 h-4 text-[#005F6B] shrink-0" />
+                <span className="sm:hidden">Code Free</span>
+                <span className="hidden sm:inline">Start Coding Free</span>
               </button>
               <button
                 type="button"
                 tabIndex={finale.interactive ? 0 : -1}
-                onClick={() => void onSignInWithGoogle()}
+                onClick={() => onOpenClassroomPortal('student')}
                 disabled={authBusy}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 text-[#1E2532] hover:text-[#0B0F17] disabled:opacity-60 text-sm font-medium underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-3 py-3 sm:px-5 lg:px-6 lg:py-3.5 rounded-[8px] bg-[#005F6B] hover:bg-[#004E58] text-white disabled:opacity-60 text-xs sm:text-sm lg:text-base font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#005F6B]"
               >
-                <LogIn className="w-4 h-4" />
-                <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                <LogIn className="w-4 h-4 shrink-0" />
+                <span>Student Login</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={finale.interactive ? 0 : -1}
+                onClick={() => onOpenClassroomPortal('teacher')}
+                disabled={authBusy}
+                className="inline-flex items-center justify-center gap-1.5 lg:gap-2 px-3 py-3 sm:px-5 lg:px-6 lg:py-3.5 rounded-[8px] bg-[#F97316] hover:bg-[#EA580C] text-white disabled:opacity-60 text-xs sm:text-sm lg:text-base font-bold shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316]"
+              >
+                <span>Teacher Login</span>
               </button>
             </div>
           </div>
 
-          {/* Minimal Horizontal Starter Blueprint Links (Zero Bento Cards) */}
-          <div className="mt-4 pt-3.5 border-t border-[#111622]/14 flex flex-wrap items-center gap-x-7 gap-y-2">
-            <span className="font-mono text-xs text-[#364052] shrink-0">
+          {/* Starter Blueprint Action Buttons */}
+          <div className="mt-3.5 lg:mt-4 pt-3 lg:pt-3.5 border-t border-[#111622]/16 flex items-center gap-2 lg:gap-3 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible">
+            <span className="font-mono text-[11px] lg:text-xs font-semibold text-[#364052] shrink-0 mr-1">
               Quick Starters
             </span>
-            {STARTER_PROJECTS.map((starter, idx) => (
+            {FEATURED_STARTER_PROJECTS.map((starter, idx) => (
               <button
                 key={starter.id}
                 type="button"
                 tabIndex={finale.interactive ? 0 : -1}
                 onClick={() => onEnterGuestMode(starter.id)}
-                className="group inline-flex items-center gap-1.5 text-[13px] sm:text-sm font-medium text-[#111622] hover:text-[#000000] underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923] rounded-sm"
+                className="group inline-flex items-center gap-1.5 lg:gap-2 px-3 py-2 lg:px-4 lg:py-2 rounded-[8px] bg-white/82 hover:bg-white border border-[#141923]/20 text-xs lg:text-sm font-semibold text-[#111622] shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#141923]"
               >
-                <span className="font-mono text-xs text-[#475060] tabular-nums">
+                <span className="font-mono text-[11px] lg:text-xs font-bold text-[#005F6B] tabular-nums">
                   0{idx + 1}
                 </span>
                 <span>{starter.name}</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#364052] group-hover:text-[#111622] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                <ArrowUpRight className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-[#364052] group-hover:text-[#005F6B] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
               </button>
             ))}
           </div>

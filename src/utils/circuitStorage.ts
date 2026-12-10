@@ -1,4 +1,4 @@
-import type { BoardId } from '../arduino/types';
+import { BOARD_PROFILES, type BoardId } from '../arduino/types';
 import type {
   SavedCircuit,
   StudentPart,
@@ -8,7 +8,7 @@ import type {
 const LOCAL_CIRCUITS_KEY = 'tinkerblocks.savedCircuits.v1';
 const ACTIVE_DRAFT_KEY = 'tinkerblocks.activeCircuitDraft.v1';
 
-const VALID_BOARDS = new Set<BoardId>(['uno-hc05', 'nano', 'esp32-ble']);
+const VALID_BOARDS = new Set<BoardId>(Object.keys(BOARD_PROFILES) as BoardId[]);
 
 export function loadLocalCircuits(): SavedCircuit[] {
   try {
@@ -98,33 +98,74 @@ export interface ActiveCircuitDraft {
   bbCols: number;
   parts: StudentPart[];
   wires: StudentWire[];
+  updatedAt: number;
 }
 
-export function saveActiveCircuitDraft(draft: ActiveCircuitDraft): void {
+const LEGACY_SANDBOX_KEY = 'tinkerblocks.sandboxCircuit.v1';
+
+export function saveActiveCircuitDraft(
+  draft: Omit<ActiveCircuitDraft, 'updatedAt'> & { updatedAt?: number },
+): ActiveCircuitDraft {
+  const normalized: ActiveCircuitDraft = {
+    ...draft,
+    updatedAt: typeof draft.updatedAt === 'number' ? draft.updatedAt : Date.now(),
+  };
   try {
-    window.localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify(draft));
+    window.localStorage.setItem(ACTIVE_DRAFT_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore quota errors
+  }
+  return normalized;
+}
+
+export function clearActiveCircuitDraft(): void {
+  try {
+    window.localStorage.removeItem(ACTIVE_DRAFT_KEY);
+    window.localStorage.removeItem(LEGACY_SANDBOX_KEY);
+  } catch {
+    // Ignore storage errors
   }
 }
 
 export function loadActiveCircuitDraft(): ActiveCircuitDraft | null {
   try {
     const raw = window.localStorage.getItem(ACTIVE_DRAFT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActiveCircuitDraft>;
-    if (!parsed || !Array.isArray(parsed.parts) || !Array.isArray(parsed.wires)) {
-      return null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ActiveCircuitDraft>;
+      if (parsed && Array.isArray(parsed.parts) && Array.isArray(parsed.wires)) {
+        const parts = parsed.parts.slice(0, 60);
+        const wires = parsed.wires.slice(0, 120);
+        if (parts.length > 0 || wires.length > 0) {
+          return {
+            id: typeof parsed.id === 'string' ? parsed.id : null,
+            name: String(parsed.name || 'Untitled Circuit').slice(0, 80),
+            boardId: VALID_BOARDS.has(parsed.boardId as BoardId)
+              ? (parsed.boardId as BoardId)
+              : 'uno-hc05',
+            bbCols: Math.max(30, Math.min(60, Math.round(Number(parsed.bbCols) || 30))),
+            parts,
+            wires,
+            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+          };
+        }
+      }
     }
+
+    // One-time fallback for older sandbox key so existing users don't lose work
+    const legacyRaw = window.localStorage.getItem(LEGACY_SANDBOX_KEY);
+    if (!legacyRaw) return null;
+    const legacy = JSON.parse(legacyRaw) as { parts?: StudentPart[]; wires?: StudentWire[] };
+    const legacyParts = Array.isArray(legacy?.parts) ? legacy.parts.slice(0, 60) : [];
+    const legacyWires = Array.isArray(legacy?.wires) ? legacy.wires.slice(0, 120) : [];
+    if (legacyParts.length === 0 && legacyWires.length === 0) return null;
     return {
-      id: typeof parsed.id === 'string' ? parsed.id : null,
-      name: String(parsed.name || 'Untitled Circuit').slice(0, 80),
-      boardId: VALID_BOARDS.has(parsed.boardId as BoardId)
-        ? (parsed.boardId as BoardId)
-        : 'uno-hc05',
-      bbCols: Math.max(30, Math.min(60, Math.round(Number(parsed.bbCols) || 30))),
-      parts: parsed.parts.slice(0, 60),
-      wires: parsed.wires.slice(0, 120),
+      id: null,
+      name: 'Previous Autosaved Circuit',
+      boardId: 'uno-hc05',
+      bbCols: 30,
+      parts: legacyParts,
+      wires: legacyWires,
+      updatedAt: Date.now(),
     };
   } catch {
     return null;

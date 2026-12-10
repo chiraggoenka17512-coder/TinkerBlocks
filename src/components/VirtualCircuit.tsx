@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  BOARD_PROFILES,
   MELODY_PRESETS,
   type AnalogPinName,
   type BoardId,
@@ -12,12 +13,14 @@ import {
   type StatementNode,
 } from '../arduino/types';
 import {
+  clearActiveCircuitDraft,
   deleteLocalCircuit,
   loadActiveCircuitDraft,
   loadLocalCircuits,
   renameLocalCircuit,
   saveActiveCircuitDraft,
   saveLocalCircuit,
+  type ActiveCircuitDraft,
 } from '../utils/circuitStorage';
 import { soundEffects } from '../utils/soundEffects';
 import { buildCircuitAssemblyPlan } from './workbench3d/autoAssembler';
@@ -31,8 +34,20 @@ import {
 } from './workbench3d/circuitChallenges';
 import { evaluateCircuitContinuity } from './workbench3d/circuitContinuity';
 import { CircuitLibraryModal } from './workbench3d/CircuitLibraryModal';
+import {
+  COMPONENT_DEFINITIONS,
+  isPartCompatibleWithContext,
+} from './workbench3d/componentBlueprints';
 import type { CustomPartDragPayload, CustomPlacedPart } from './workbench3d/PartsTray';
 import { SchematicViewerModal } from './workbench3d/SchematicViewerModal';
+import {
+  buildBoardRoverHardware,
+  buildRoverAvoidanceWorkspaceState,
+} from './workbench3d/robotPresets';
+import {
+  createStarterRoverPreset,
+  createUnwiredRoverKitPreset,
+} from './workbench3d/roboticsChassis3D';
 import {
   BB_LEFT_X,
   BB_POS,
@@ -45,15 +60,19 @@ import {
   getMinRequiredBbCols,
   getSocketCoord,
   isBenchMountKind,
+  isHybridBreadboardOrBenchKind,
   PITCH,
+  resolveWorkbenchCollisions,
   setActiveBoardId,
   setBreadboardColumns,
   snapPartToBreadboardGrid,
 } from './workbench3d/socketRegistry';
 import {
+  MULTIMETER_MODE_ORDER,
   WIRE_COLOR_SWATCHES,
   type BuildSubMode,
   type BuildTool,
+  type CircuitFault,
   type SavedCircuit,
   type StudentPart,
   type StudentWire,
@@ -61,6 +80,7 @@ import {
 } from './workbench3d/studentCircuitTypes';
 import {
   Workbench3DCanvas,
+  type ExtraSensorSimValues,
   type LiveSimulationSnapshot,
 } from './workbench3d/Workbench3DCanvas';
 
@@ -116,6 +136,13 @@ export interface VirtualCircuitProps {
   globalCanUndo?: boolean;
   onGlobalUndo?: () => void;
   forceBuildModeNonce?: number;
+  initialCompletedChallengeIds?: string[];
+  onChallengeCompleted?: (
+    challengeId: string,
+    challengeTitle: string,
+    allCompletedIds: string[],
+  ) => void;
+  disableAutosave?: boolean;
 }
 
 interface RgbVisualState {
@@ -159,38 +186,13 @@ function parseHexRgb(hex: string): { r: number; g: number; b: number } {
   return { r, g, b };
 }
 
-function loadInitialBuildCircuit(): {
-  id: string | null;
-  name: string;
-  bbCols: number;
-  parts: StudentPart[];
-  wires: StudentWire[];
-} {
-  const draft = loadActiveCircuitDraft();
-  if (draft) {
-    return {
-      id: draft.id,
-      name: draft.name,
-      bbCols: draft.bbCols,
-      parts: draft.parts,
-      wires: draft.wires,
-    };
-  }
-  try {
-    const raw = window.localStorage.getItem(SANDBOX_CIRCUIT_STORAGE_KEY);
-    if (!raw) return { id: null, name: 'Untitled Circuit', bbCols: 30, parts: [], wires: [] };
-    const parsed = JSON.parse(raw) as Partial<CircuitSnapshot>;
-    return {
-      id: null,
-      name: 'Untitled Circuit',
-      bbCols: 30,
-      parts: Array.isArray(parsed.parts) ? parsed.parts : [],
-      wires: Array.isArray(parsed.wires) ? parsed.wires : [],
-    };
-  } catch {
-    return { id: null, name: 'Untitled Circuit', bbCols: 30, parts: [], wires: [] };
-  }
-}
+const EMPTY_INITIAL_BENCH = {
+  id: null as string | null,
+  name: 'Untitled Circuit',
+  bbCols: 30,
+  parts: [] as StudentPart[],
+  wires: [] as StudentWire[],
+};
 
 function writeLcdLine(existing: string, col: number, text: string): string {
   const safeCol = Math.max(0, Math.min(15, Math.round(col)));
@@ -224,6 +226,9 @@ export function VirtualCircuit({
   globalCanUndo,
   onGlobalUndo,
   forceBuildModeNonce = 0,
+  initialCompletedChallengeIds,
+  onChallengeCompleted,
+  disableAutosave = false,
 }: VirtualCircuitProps) {
   const [isRunning, setIsRunning] = useState(true);
   const [restartNonce, setRestartNonce] = useState(0);
@@ -236,10 +241,24 @@ export function VirtualCircuit({
   workbenchModeRef.current = workbenchMode;
 
   useEffect(() => {
-    if (standaloneBuildMode && workbenchMode !== 'build') {
+    if (standaloneBuildMode && workbenchMode === 'autowire') {
       setWorkbenchMode('build');
     }
   }, [standaloneBuildMode, workbenchMode]);
+
+  // X-Ray Electron Flow + Pin Labels + Robotics Arena Mode states
+  const [xrayMode, setXrayMode] = useState(false);
+  const [showPinLabels, setShowPinLabels] = useState(true);
+  const [roboticsDriveMode, setRoboticsDriveMode] = useState(false);
+  const [sonarConeVisible, setSonarConeVisible] = useState(true);
+  const [resetRoverNonce, setResetRoverNonce] = useState(0);
+  const [roboticsTelemetry, setRoboticsTelemetry] = useState({
+    leftRpm: 0,
+    rightRpm: 0,
+    sonarCm: 120,
+    echoUs: 6960,
+    obstacleDetected: false,
+  });
 
   const lastForceBuildNonceRef = useRef(forceBuildModeNonce);
   useEffect(() => {
@@ -263,16 +282,19 @@ export function VirtualCircuit({
     loadCompletedChallengeIds(),
   );
 
-  // Saved Circuits Library + Schematic Modal state
-  const initialLoaded = useMemo(() => loadInitialBuildCircuit(), []);
+  // Saved Circuits Library + Autosave Recovery + Schematic Modal state
+  // Always open on a fresh blank canvas unless an explicit initialCircuit is provided.
   const [activeCircuitId, setActiveCircuitId] = useState<string | null>(
-    initialCircuit?.id ?? initialLoaded.id,
+    initialCircuit?.id ?? EMPTY_INITIAL_BENCH.id,
   );
   const [activeCircuitName, setActiveCircuitName] = useState<string>(
-    initialCircuit?.name ?? initialLoaded.name,
+    initialCircuit?.name ?? EMPTY_INITIAL_BENCH.name,
   );
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [localCircuits, setLocalCircuits] = useState<SavedCircuit[]>(() => loadLocalCircuits());
+  const [autosaveDraft, setAutosaveDraft] = useState<ActiveCircuitDraft | null>(() =>
+    disableAutosave ? null : loadActiveCircuitDraft(),
+  );
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [schematicOpen, setSchematicOpen] = useState(false);
 
@@ -284,7 +306,9 @@ export function VirtualCircuit({
   }, [autoStartSignal]);
 
   const [showAllParts, setShowAllParts] = useState(false);
-  const [localBbCols, setLocalBbCols] = useState(initialCircuit?.bbCols ?? initialLoaded.bbCols);
+  const [localBbCols, setLocalBbCols] = useState(
+    initialCircuit?.bbCols ?? EMPTY_INITIAL_BENCH.bbCols,
+  );
   const isCircuitControlled = Boolean(controlledCircuit && onCircuitChange);
   const bbCols = isCircuitControlled ? controlledCircuit!.bbCols : localBbCols;
   const bbColsRef = useRef(bbCols);
@@ -297,6 +321,21 @@ export function VirtualCircuit({
   const [ambientLightPct, setAmbientLightPct] = useState(65);
   const [dhtTempC, setDhtTempC] = useState(24);
   const [dhtHumidityPct, setDhtHumidityPct] = useState(50);
+  const [extraSensors, setExtraSensors] = useState<ExtraSensorSimValues>({
+    gasPpm: 180,
+    flameDetected: false,
+    pirMotion: false,
+    gyroTiltX: 0,
+    gyroTiltY: 0,
+    soilMoisturePct: 45,
+    soundLevelPct: 25,
+    irObstacle: false,
+    joystickX: 0,
+    joystickY: 0,
+  });
+  const handleExtraSensorsChange = useCallback((patch: Partial<ExtraSensorSimValues>) => {
+    setExtraSensors((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const [pinStates, setPinStates] = useState<Record<number, PinSimulationState>>({});
   // Standalone 5V/3.3V Manual Pin Tester states (D2..D13 + D9 PWM)
@@ -326,14 +365,14 @@ export function VirtualCircuit({
 
   // Student / Custom Placed Workbench Components + Student Jumper Wires + Undo History
   const [localCustomParts, setLocalCustomParts] = useState<CustomPlacedPart[]>(
-    initialCircuit?.parts ?? initialLoaded.parts,
+    initialCircuit?.parts ?? EMPTY_INITIAL_BENCH.parts,
   );
   const customParts = isCircuitControlled ? controlledCircuit!.parts : localCustomParts;
   const customPartsRef = useRef(customParts);
   customPartsRef.current = customParts;
 
   const [localStudentWires, setLocalStudentWires] = useState<StudentWire[]>(
-    initialCircuit?.wires ?? initialLoaded.wires,
+    initialCircuit?.wires ?? EMPTY_INITIAL_BENCH.wires,
   );
   const studentWires = isCircuitControlled ? controlledCircuit!.wires : localStudentWires;
   const studentWiresRef = useRef(studentWires);
@@ -380,37 +419,59 @@ export function VirtualCircuit({
     [pushUndoSnapshot],
   );
 
-  // Apply external initialCircuit whenever App loads a saved circuit into the lab/studio
+  // Apply external initialCircuit (or reset to a fresh blank bench when initialCircuit is null)
   const lastAppliedNonceRef = useRef(0);
   useEffect(() => {
-    if (!initialCircuit || initialCircuitNonce === lastAppliedNonceRef.current) return;
+    if (initialCircuitNonce === 0 || initialCircuitNonce === lastAppliedNonceRef.current) return;
     lastAppliedNonceRef.current = initialCircuitNonce;
-    setActiveCircuitId(initialCircuit.id);
-    setActiveCircuitName(initialCircuit.name);
-    if (!isCircuitControlledRef.current) {
-      setLocalBbCols(Math.max(30, Math.min(60, initialCircuit.bbCols || 30)));
-      setLocalCustomParts(initialCircuit.parts);
-      setLocalStudentWires(initialCircuit.wires);
+    if (initialCircuit) {
+      setActiveCircuitId(initialCircuit.id);
+      setActiveCircuitName(initialCircuit.name);
+      if (!isCircuitControlledRef.current) {
+        setLocalBbCols(Math.max(30, Math.min(60, initialCircuit.bbCols || 30)));
+        setLocalCustomParts(initialCircuit.parts);
+        setLocalStudentWires(initialCircuit.wires);
+      }
+      setPendingWireStartSocketId(null);
+      setSelectedPartId(null);
+      setUndoStack([]);
+      setHasUnsavedChanges(false);
+      if (!standaloneBuildMode) {
+        setWorkbenchMode('build');
+      }
+    } else {
+      setActiveCircuitId(null);
+      setActiveCircuitName('Untitled Circuit');
+      if (!isCircuitControlledRef.current) {
+        setLocalBbCols(30);
+        setLocalCustomParts([]);
+        setLocalStudentWires([]);
+      }
+      setPendingWireStartSocketId(null);
+      setSelectedPartId(null);
+      setUndoStack([]);
+      setHasUnsavedChanges(false);
+      if (!disableAutosave) {
+        setAutosaveDraft(loadActiveCircuitDraft());
+      }
     }
-    setPendingWireStartSocketId(null);
-    setSelectedPartId(null);
-    setUndoStack([]);
-    setHasUnsavedChanges(false);
-    if (!standaloneBuildMode) {
-      setWorkbenchMode('build');
-    }
-  }, [initialCircuit, initialCircuitNonce, standaloneBuildMode]);
+  }, [initialCircuit, initialCircuitNonce, standaloneBuildMode, disableAutosave]);
 
-  // Auto-save active Build Mode draft to browser localStorage
+  // Auto-save non-empty Build Mode work to browser localStorage (never overwrite with blank canvas)
   useEffect(() => {
-    saveActiveCircuitDraft({
+    if (disableAutosave) return;
+    if (customParts.length === 0 && studentWires.length === 0) return;
+    const nextDraft: ActiveCircuitDraft = {
       id: activeCircuitId,
       name: activeCircuitName,
       boardId,
       bbCols,
       parts: customParts,
       wires: studentWires,
-    });
+      updatedAt: Date.now(),
+    };
+    saveActiveCircuitDraft(nextDraft);
+    setAutosaveDraft(nextDraft);
     try {
       window.localStorage.setItem(
         SANDBOX_CIRCUIT_STORAGE_KEY,
@@ -419,7 +480,15 @@ export function VirtualCircuit({
     } catch {
       // Ignore storage quota errors
     }
-  }, [activeCircuitId, activeCircuitName, boardId, bbCols, customParts, studentWires]);
+  }, [
+    disableAutosave,
+    activeCircuitId,
+    activeCircuitName,
+    boardId,
+    bbCols,
+    customParts,
+    studentWires,
+  ]);
 
   const [customLedLit, setCustomLedLit] = useState<Record<string, boolean>>({});
   const [customPressedButtons, setCustomPressedButtons] = useState<Record<string, boolean>>({});
@@ -507,7 +576,25 @@ export function VirtualCircuit({
   const continuityRef = useRef(continuityReport);
   continuityRef.current = continuityReport;
 
-  // Full Breadboard Electrical Net Solver for Build Mode
+  // 555 Timer IC astable oscillator clock (~1.5 Hz square wave when a 555 is placed & sim is running)
+  const hasIc555 = useMemo(
+    () => customParts.some((p) => p.kind === 'ic555'),
+    [customParts],
+  );
+  const [clock555High, setClock555High] = useState(true);
+  useEffect(() => {
+    if (!isRunning || !hasIc555) {
+      setClock555High(false);
+      return;
+    }
+    setClock555High(true);
+    const id = window.setInterval(() => {
+      setClock555High((prev) => !prev);
+    }, 330);
+    return () => window.clearInterval(id);
+  }, [isRunning, hasIc555]);
+
+  // Full Breadboard & General Electronics Net Solver + Hybrid MNA Solver
   const solveResult = useMemo(() => {
     setActiveBoardId(boardId);
     setBreadboardColumns(bbCols);
@@ -521,6 +608,9 @@ export function VirtualCircuit({
       slideSwitchStates,
       sevenSegDigit: displaySimState.sevenSegDigit || '8',
       boardId,
+      clock555High,
+      customPotValues,
+      ambientLightPct,
     });
   }, [
     boardId,
@@ -533,6 +623,9 @@ export function VirtualCircuit({
     customPressedButtons,
     slideSwitchStates,
     displaySimState.sevenSegDigit,
+    clock555High,
+    customPotValues,
+    ambientLightPct,
   ]);
   const solveRef = useRef(solveResult);
   solveRef.current = solveResult;
@@ -560,7 +653,21 @@ export function VirtualCircuit({
     return activeChallenge.steps[nextIdx]?.highlightSockets ?? [];
   }, [workbenchMode, buildSubMode, activeChallenge, stepResults]);
 
-  // Mark challenge complete & persist in localStorage when all steps pass
+  // Merge cloud-synced completed challenges into local state for cross-computer students
+  useEffect(() => {
+    if (!initialCompletedChallengeIds || initialCompletedChallengeIds.length === 0) return;
+    setCompletedChallengeIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...initialCompletedChallengeIds]));
+      if (merged.length === prev.length) return prev;
+      saveCompletedChallengeIds(merged);
+      return merged;
+    });
+  }, [initialCompletedChallengeIds]);
+
+  const onChallengeCompletedRef = useRef(onChallengeCompleted);
+  onChallengeCompletedRef.current = onChallengeCompleted;
+
+  // Mark challenge complete & persist in localStorage + cloud callback when all steps pass
   useEffect(() => {
     if (workbenchMode !== 'build' || buildSubMode !== 'challenges') return;
     if (stepResults.length > 0 && stepResults.every(Boolean)) {
@@ -568,10 +675,11 @@ export function VirtualCircuit({
         if (prev.includes(activeChallenge.id)) return prev;
         const next = [...prev, activeChallenge.id];
         saveCompletedChallengeIds(next);
+        onChallengeCompletedRef.current?.(activeChallenge.id, activeChallenge.title, next);
         return next;
       });
     }
-  }, [workbenchMode, buildSubMode, activeChallenge.id, stepResults]);
+  }, [workbenchMode, buildSubMode, activeChallenge.id, activeChallenge.title, stepResults]);
 
   const varsRef = useRef<Map<string, number>>(new Map());
   const prevButtonEdgeRef = useRef<Record<number, boolean>>({});
@@ -638,6 +746,7 @@ export function VirtualCircuit({
     },
     motorAngle: motorAngleRef.current,
     solveResult,
+    extraSensors,
   });
   simRef.current.isRunning = isRunning;
   simRef.current.workbenchMode = workbenchMode;
@@ -656,6 +765,7 @@ export function VirtualCircuit({
   simRef.current.txFlash = txFlash;
   simRef.current.buzzerActive = buzzerState.active;
   simRef.current.solveResult = solveResult;
+  simRef.current.extraSensors = extraSensors;
   simRef.current.rgbState = {
     active: rgbState.active,
     rPin: rgbState.rPin,
@@ -710,7 +820,7 @@ export function VirtualCircuit({
   useEffect(() => {
     if (workbenchMode === 'autowire' && !continuityReport.buzzerOk) {
       soundEffects.stopContinuousTone();
-    } else if (workbenchMode === 'build' && (solveResult.hasShortCircuit || !solveResult.buzzerActiveAny)) {
+    } else if (workbenchMode !== 'autowire' && (solveResult.hasShortCircuit || !solveResult.buzzerActiveAny)) {
       soundEffects.stopContinuousTone();
     }
   }, [workbenchMode, continuityReport.buzzerOk, solveResult.hasShortCircuit, solveResult.buzzerActiveAny]);
@@ -771,7 +881,7 @@ export function VirtualCircuit({
     };
 
     const canDriveBuzzerPin = (pin: number): boolean => {
-      if (workbenchModeRef.current === 'build') {
+      if (workbenchModeRef.current !== 'autowire') {
         if (solveRef.current.hasShortCircuit) return false;
         return Object.values(solveRef.current.partBindings).some(
           (b) => b.kind === 'buzzer' && b.signalPin === pin && b.grounded && !b.reversed,
@@ -781,7 +891,7 @@ export function VirtualCircuit({
     };
 
     const readButtonState = (pin: number): boolean => {
-      if (workbenchModeRef.current === 'build') {
+      if (workbenchModeRef.current !== 'autowire') {
         if (solveRef.current.hasShortCircuit) return false;
         const partId = solveRef.current.buttonPinMap[pin];
         return partId ? Boolean(customPressedButtonsRef.current[partId]) : false;
@@ -792,6 +902,18 @@ export function VirtualCircuit({
     const evalNumeric = (expr: NumericExpr): number => {
       switch (expr.kind) {
         case 'ultrasonic': {
+          if (workbenchModeRef.current === 'robotics') {
+            if (solveRef.current.hasShortCircuit) return 0;
+            const hasChassisSonar = customPartsRef.current.some(
+              (p) => p.kind === 'ultrasonic' && p.placementMode === 'chassis',
+            );
+            if (hasChassisSonar) return ultrasonicRef.current;
+            const ub = solveRef.current.ultrasonicBinding;
+            if (!ub) return 0;
+            return ub.trigPin === expr.trigPin && ub.echoPin === expr.echoPin
+              ? ultrasonicRef.current
+              : 0;
+          }
           if (workbenchModeRef.current === 'build') {
             if (solveRef.current.hasShortCircuit) return 0;
             const ub = solveRef.current.ultrasonicBinding;
@@ -803,7 +925,7 @@ export function VirtualCircuit({
           return continuityRef.current.ultrasonicOk ? ultrasonicRef.current : 0;
         }
         case 'analog_read': {
-          if (workbenchModeRef.current === 'build') {
+          if (workbenchModeRef.current !== 'autowire') {
             if (solveRef.current.hasShortCircuit) return 0;
             const partId = solveRef.current.potPinMap[expr.pin];
             if (partId) return customPotValuesRef.current[partId] ?? 512;
@@ -814,7 +936,7 @@ export function VirtualCircuit({
           return continuityRef.current.potOk ? (analogValuesRef.current[expr.pin] ?? 0) : 0;
         }
         case 'ldr_read': {
-          if (workbenchModeRef.current === 'build') {
+          if (workbenchModeRef.current !== 'autowire') {
             if (solveRef.current.hasShortCircuit) return 0;
             const ldrId = solveRef.current.ldrPinMap[expr.pin];
             return ldrId ? Math.round((ambientLightRef.current / 100) * 1023) : 0;
@@ -824,7 +946,7 @@ export function VirtualCircuit({
             : 0;
         }
         case 'dht_read': {
-          if (workbenchModeRef.current === 'build') {
+          if (workbenchModeRef.current !== 'autowire') {
             if (solveRef.current.hasShortCircuit) return 0;
             const dhtId = solveRef.current.dhtPinMap[expr.pin];
             if (!dhtId) return 0;
@@ -898,7 +1020,7 @@ export function VirtualCircuit({
           return nowPressed && !wasPressed;
         }
         case 'slideswitch_on': {
-          if (workbenchModeRef.current === 'build') {
+          if (workbenchModeRef.current !== 'autowire') {
             if (solveRef.current.hasShortCircuit) return false;
             const partId = solveRef.current.slideSwitchPinMap[expr.pin];
             return partId ? Boolean(slideSwitchStatesRef.current[partId]) : false;
@@ -1281,10 +1403,10 @@ export function VirtualCircuit({
     };
   }, [ast, isRunning, restartNonce, resetPins, emitSerial, standaloneBuildMode]);
 
-  // Build Mode: Point-to-Point Jumper Wire Creation
+  // Build & Robotics Mode: Point-to-Point Jumper Wire Creation
   const handleSocketClick = useCallback(
     (socketId: string) => {
-      if (workbenchModeRef.current !== 'build') return;
+      if (workbenchModeRef.current === 'autowire') return;
       const startId = pendingWireStartSocketIdRef.current;
       if (!startId) {
         setPendingWireStartSocketId(socketId);
@@ -1386,15 +1508,36 @@ export function VirtualCircuit({
           ? `Set Resistor ${patch.resistorOhms}Ω`
           : patch.colorName !== undefined
             ? `Set LED ${patch.colorName}`
-            : 'Update Component';
+            : patch.psuVoltage !== undefined
+              ? `Set PSU ${patch.psuVoltage}V`
+              : patch.multimeterMode !== undefined
+                ? `Set Multimeter ${patch.multimeterMode}`
+                : 'Update Component';
       commitCircuitMutation({ parts: nextParts, wires: studentWiresRef.current }, label);
       if (patch.resistorOhms !== undefined) {
         emitSerial('SIM', `Updated resistor value to ${patch.resistorOhms}Ω`);
       } else if (patch.colorName !== undefined) {
         emitSerial('SIM', `Updated LED color to ${patch.colorName}`);
+      } else if (patch.psuVoltage !== undefined) {
+        emitSerial('SIM', `Updated bench power supply to ${patch.psuVoltage}V`);
+      } else if (patch.multimeterMode !== undefined) {
+        soundEffects.playDrag();
+        emitSerial('SIM', `Switched multimeter dial to ${patch.multimeterMode}`);
       }
     },
     [commitCircuitMutation, emitSerial],
+  );
+
+  const handleCycleMultimeterMode = useCallback(
+    (id: string) => {
+      const target = customPartsRef.current.find((p) => p.id === id);
+      if (!target || target.kind !== 'multimeter') return;
+      const cur = target.multimeterMode ?? 'DCV';
+      const idx = MULTIMETER_MODE_ORDER.indexOf(cur);
+      const nextMode = MULTIMETER_MODE_ORDER[(idx + 1) % MULTIMETER_MODE_ORDER.length];
+      handleUpdateStudentPart(id, { multimeterMode: nextMode });
+    },
+    [handleUpdateStudentPart],
   );
 
   const handleRotateResistor = useCallback(
@@ -1546,16 +1689,23 @@ export function VirtualCircuit({
         workbenchModeRef.current === 'build' ? getMinRequiredBbCols(customPartsRef.current) : 30;
       const clamped = Math.max(minNeeded, Math.min(60, nextCols));
       if (clamped === bbColsRef.current) return;
+      const resolved = resolveWorkbenchCollisions(customPartsRef.current, clamped, boardId);
       commitCircuitMutation(
         {
-          parts: customPartsRef.current,
+          parts: resolved.parts,
           wires: studentWiresRef.current,
           bbCols: clamped,
         },
         `Resize Breadboard (${clamped} cols)`,
       );
+      if (resolved.movedCount > 0) {
+        emitSerial(
+          'SIM',
+          `Resized breadboard to ${clamped} cols · shifted ${resolved.movedCount} bench part${resolved.movedCount > 1 ? 's' : ''} to prevent overlap`,
+        );
+      }
     },
-    [commitCircuitMutation],
+    [boardId, commitCircuitMutation, emitSerial],
   );
 
   const snapAndPlaceCustomPart = useCallback(
@@ -1568,19 +1718,219 @@ export function VirtualCircuit({
       setBreadboardColumns(bbCols);
       const prevParts = customPartsRef.current;
 
-      // Bench-mounted offboard modules (Servo, DC Fan, 16x2 LCD, 128x64 OLED)
+      // Singleton bench platforms: Microcontroller/SBC Board & Solderless Breadboard
+      if (payload.kind === 'arduino' || payload.kind === 'breadboard') {
+        const effectiveBoardId = payload.boardId ?? boardId;
+        const boardLabel = (BOARD_PROFILES[effectiveBoardId] ?? BOARD_PROFILES['uno-hc05']).label;
+        if (payload.kind === 'arduino' && payload.boardId && onBoardChange) {
+          onBoardChange(payload.boardId);
+        }
+        const existing = prevParts.find((p) => p.kind === payload.kind);
+        if (existing) {
+          setSelectedPartId(existing.id);
+          emitSerial(
+            'SIM',
+            payload.kind === 'arduino'
+              ? payload.boardId
+                ? `Switched workbench board to ${boardLabel}`
+                : `${boardLabel} is already on the workbench`
+              : 'Breadboard is already on the workbench',
+          );
+          return;
+        }
+        const id = `${payload.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const newBase: CustomPlacedPart = {
+          id,
+          kind: payload.kind,
+          placementMode: 'bench',
+          socketIds: [],
+          worldPos:
+            payload.kind === 'arduino' ? { x: -4.65, y: 0, z: 0 } : { x: BB_POS.x, y: 0, z: BB_POS.z },
+        };
+        const resolved = resolveWorkbenchCollisions(
+          [...prevParts, newBase],
+          bbCols,
+          effectiveBoardId,
+        );
+        commitCircuitMutation(
+          { parts: resolved.parts, wires: studentWiresRef.current },
+          payload.kind === 'arduino' ? `Add ${boardLabel}` : 'Add Breadboard',
+        );
+        setSelectedPartId(id);
+        emitSerial(
+          'SIM',
+          payload.kind === 'arduino'
+            ? `Added ${boardLabel} to workbench`
+            : 'Added solderless breadboard to workbench',
+        );
+        return;
+      }
+
+      // Bench-mounted offboard modules (Power Supplies, L298N, LiPo, Bulb, Toggle Switch, Multimeter, Servo, BO Motor, LCD, OLED)
       if (isBenchMountKind(payload.kind)) {
-        const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const id =
+          payload.kind === 'battery9v'
+            ? `bat9v-${suffix}`
+            : payload.kind === 'battery_aa'
+              ? `bataa-${suffix}`
+              : payload.kind === 'lipo_battery'
+                ? `lipo-${suffix}`
+                : payload.kind === 'l298n'
+                  ? `l298n-${suffix}`
+                  : payload.kind === 'psu'
+                    ? `psu-${suffix}`
+                    : payload.kind === 'bulb'
+                      ? `bulb-${suffix}`
+                      : payload.kind === 'toggleswitch'
+                        ? `togsw-${suffix}`
+                        : payload.kind === 'multimeter'
+                          ? `meter-${suffix}`
+                          : `custom-${suffix}`;
+
+        const hasBreadboardOnBench = prevParts.some(
+          (p) => p.kind === 'breadboard' || p.placementMode === 'breadboard',
+        );
+        const benchCount = prevParts.filter(
+          (p) =>
+            p.kind === 'battery9v' ||
+            p.kind === 'battery_aa' ||
+            p.kind === 'lipo_battery' ||
+            p.kind === 'l298n' ||
+            p.kind === 'psu' ||
+            p.kind === 'bulb' ||
+            p.kind === 'toggleswitch' ||
+            p.kind === 'multimeter' ||
+            p.kind === 'gas_mq2' ||
+            p.kind === 'flame_sensor' ||
+            p.kind === 'pir_motion' ||
+            p.kind === 'gyro_mpu6050' ||
+            p.kind === 'soil_moisture' ||
+            p.kind === 'sound_sensor' ||
+            p.kind === 'ir_obstacle' ||
+            p.kind === 'relay5v' ||
+            p.kind === 'stepper' ||
+            p.kind === 'joystick',
+        ).length;
+
         let sx = getBbRightX(bbCols) + 2.15;
         let sz = 0;
         let socketIds: string[] = [];
         let slotIdx = 0;
 
-        if (payload.kind === 'servo') {
+        const isFreeDeskPart =
+          payload.kind === 'battery9v' ||
+          payload.kind === 'battery_aa' ||
+          payload.kind === 'lipo_battery' ||
+          payload.kind === 'l298n' ||
+          payload.kind === 'psu' ||
+          payload.kind === 'bulb' ||
+          payload.kind === 'toggleswitch' ||
+          payload.kind === 'multimeter' ||
+          payload.kind === 'gas_mq2' ||
+          payload.kind === 'flame_sensor' ||
+          payload.kind === 'pir_motion' ||
+          payload.kind === 'gyro_mpu6050' ||
+          payload.kind === 'soil_moisture' ||
+          payload.kind === 'sound_sensor' ||
+          payload.kind === 'ir_obstacle' ||
+          payload.kind === 'relay5v' ||
+          payload.kind === 'stepper' ||
+          payload.kind === 'joystick';
+
+        const maxBenchX = Math.max(12.5, getBbRightX(bbCols) + 4.8);
+        if (isFreeDeskPart) {
+          if (worldPoint) {
+            sx = Math.max(-12.5, Math.min(maxBenchX, worldPoint.x));
+            sz = Math.max(-7.2, Math.min(7.2, worldPoint.z));
+          } else if (!hasBreadboardOnBench) {
+            // Centered tabletop grid when building general electronics on a blank canvas
+            const presets: Array<{ x: number; z: number }> = [
+              { x: -3.2, z: 0.4 },
+              { x: 0.2, z: 0.4 },
+              { x: 3.4, z: 0.4 },
+              { x: -3.2, z: -2.8 },
+              { x: 0.4, z: -2.8 },
+              { x: 3.6, z: -2.8 },
+              { x: -1.5, z: 3.3 },
+              { x: 2.2, z: 3.3 },
+            ];
+            const slot = presets[benchCount % presets.length];
+            sx = slot.x;
+            sz = slot.z;
+          } else {
+            // Neatly arranged around the breadboard when breadboard is present
+            const defaultX =
+              payload.kind === 'battery9v' ||
+              payload.kind === 'battery_aa' ||
+              payload.kind === 'lipo_battery' ||
+              payload.kind === 'psu'
+                ? -4.6
+                : payload.kind === 'l298n'
+                  ? getBbRightX(bbCols) + 2.5
+                  : payload.kind === 'multimeter'
+                    ? getBbRightX(bbCols) + 2.5
+                    : BB_LEFT_X + 1.5 + (benchCount % 4) * 2.4;
+            const defaultZ =
+              payload.kind === 'battery9v' ||
+              payload.kind === 'battery_aa' ||
+              payload.kind === 'lipo_battery' ||
+              payload.kind === 'psu'
+                ? 3.8
+                : payload.kind === 'l298n'
+                  ? 3.4
+                  : payload.kind === 'multimeter'
+                    ? -3.5
+                    : benchCount % 2 === 0
+                      ? 4.25
+                      : -4.25;
+            sx = defaultX;
+            sz = defaultZ;
+          }
+
+          if (
+            payload.kind === 'battery9v' ||
+            payload.kind === 'battery_aa' ||
+            payload.kind === 'lipo_battery' ||
+            payload.kind === 'psu' ||
+            payload.kind === 'multimeter'
+          ) {
+            socketIds = [`offboard:${id}:pos`, `offboard:${id}:neg`];
+          } else if (payload.kind === 'l298n') {
+            socketIds = [
+              `offboard:${id}:v12`,
+              `offboard:${id}:gnd`,
+              `offboard:${id}:v5`,
+              `offboard:${id}:ena`,
+              `offboard:${id}:in1`,
+              `offboard:${id}:in2`,
+              `offboard:${id}:in3`,
+              `offboard:${id}:in4`,
+              `offboard:${id}:enb`,
+              `offboard:${id}:out1`,
+              `offboard:${id}:out2`,
+              `offboard:${id}:out3`,
+              `offboard:${id}:out4`,
+            ];
+          } else if (payload.kind === 'bulb') {
+            socketIds = [`offboard:${id}:a`, `offboard:${id}:b`];
+          } else if (payload.kind === 'toggleswitch') {
+            socketIds = [`offboard:${id}:nc`, `offboard:${id}:com`, `offboard:${id}:no`];
+          } else {
+            const def = COMPONENT_DEFINITIONS[payload.kind];
+            if (def && def.pins.length > 0) {
+              socketIds = def.pins.map((p) => `offboard:${id}:${p.id}`);
+            }
+          }
+        } else if (payload.kind === 'servo') {
           slotIdx = prevParts.filter((p) => p.kind === 'servo' || p.kind === 'dcmotor').length;
+          sx =
+            worldPoint?.x !== undefined && !hasBreadboardOnBench
+              ? Math.max(-10.5, Math.min(11.5, worldPoint.x))
+              : getBbRightX(bbCols) + 2.15;
           sz =
             worldPoint?.z !== undefined
-              ? Math.max(-2.1, Math.min(2.1, worldPoint.z))
+              ? Math.max(-5.5, Math.min(5.5, worldPoint.z))
               : slotIdx % 2 === 0
                 ? -1.25
                 : 1.35;
@@ -1591,9 +1941,13 @@ export function VirtualCircuit({
           ];
         } else if (payload.kind === 'dcmotor') {
           slotIdx = prevParts.filter((p) => p.kind === 'servo' || p.kind === 'dcmotor').length;
+          sx =
+            worldPoint?.x !== undefined && !hasBreadboardOnBench
+              ? Math.max(-10.5, Math.min(11.5, worldPoint.x))
+              : getBbRightX(bbCols) + 2.15;
           sz =
             worldPoint?.z !== undefined
-              ? Math.max(-2.1, Math.min(2.1, worldPoint.z))
+              ? Math.max(-5.5, Math.min(5.5, worldPoint.z))
               : slotIdx % 2 === 0
                 ? 1.35
                 : -1.25;
@@ -1606,9 +1960,9 @@ export function VirtualCircuit({
           const lcdCount = prevParts.filter((p) => p.kind === 'lcd1602').length;
           sx =
             worldPoint?.x !== undefined
-              ? Math.max(BB_LEFT_X + 2.2, Math.min(getBbRightX(bbCols) - 2.0, worldPoint.x))
+              ? Math.max(-9.5, Math.min(10.5, worldPoint.x))
               : BB_LEFT_X + 2.4 + lcdCount * 4.5;
-          sz = -4.15;
+          sz = worldPoint?.z !== undefined && !hasBreadboardOnBench ? worldPoint.z : -4.15;
           socketIds = [
             `offboard:${id}:vcc`,
             `offboard:${id}:gnd`,
@@ -1619,9 +1973,9 @@ export function VirtualCircuit({
           const oledCount = prevParts.filter((p) => p.kind === 'oled').length;
           sx =
             worldPoint?.x !== undefined
-              ? Math.max(BB_LEFT_X + 1.2, Math.min(getBbRightX(bbCols) - 1.2, worldPoint.x))
+              ? Math.max(-9.5, Math.min(10.5, worldPoint.x))
               : getBbRightX(bbCols) - 1.75 - oledCount * 2.5;
-          sz = -4.0;
+          sz = worldPoint?.z !== undefined && !hasBreadboardOnBench ? worldPoint.z : -4.0;
           socketIds = [
             `offboard:${id}:vcc`,
             `offboard:${id}:gnd`,
@@ -1630,7 +1984,7 @@ export function VirtualCircuit({
           ];
         }
 
-        // Prevent bench-mount overlaps with a clean nudge search if needed
+        // Prevent bench-mount overlaps with a clean spiral/nudge search
         let chosenPos = { x: sx, y: 0, z: sz };
         const firstCol = checkPartFootprintCollision(
           { kind: payload.kind, centerWorldPos: chosenPos, socketIds },
@@ -1638,12 +1992,39 @@ export function VirtualCircuit({
         );
         if (firstCol.blocked) {
           let nudged = false;
-          const offsets = [1.5, -1.5, 2.7, -2.7, 3.8, -3.8];
-          for (const off of offsets) {
-            const candPos =
-              payload.kind === 'lcd1602' || payload.kind === 'oled'
-                ? { x: sx + off, y: 0, z: sz }
-                : { x: sx, y: 0, z: Math.max(-2.3, Math.min(2.3, sz + off)) };
+          const offsets: Array<[number, number]> = isFreeDeskPart
+            ? [
+                [2.4, 0],
+                [-2.4, 0],
+                [0, 2.4],
+                [0, -2.4],
+                [2.8, 2.4],
+                [-2.8, 2.4],
+                [2.8, -2.4],
+                [-2.8, -2.4],
+                [4.8, 0],
+                [-4.8, 0],
+              ]
+            : payload.kind === 'lcd1602' || payload.kind === 'oled'
+              ? [
+                  [1.8, 0],
+                  [-1.8, 0],
+                  [3.4, 0],
+                  [-3.4, 0],
+                ]
+              : [
+                  [0, 1.5],
+                  [0, -1.5],
+                  [0, 2.8],
+                  [0, -2.8],
+                  [2.2, 0],
+                ];
+          for (const [dx, dz] of offsets) {
+            const candPos = {
+              x: Math.max(-12.5, Math.min(maxBenchX, sx + dx)),
+              y: 0,
+              z: Math.max(-7.2, Math.min(7.2, sz + dz)),
+            };
             if (
               !checkPartFootprintCollision(
                 { kind: payload.kind, centerWorldPos: candPos, socketIds },
@@ -1656,6 +2037,28 @@ export function VirtualCircuit({
             }
           }
           if (!nudged) {
+            // Fallback: place cleanly to the right of the breadboard or below it
+            const fallbacks = [
+              { x: getBbRightX(bbCols) + 2.6, y: 0, z: 0 },
+              { x: getBbRightX(bbCols) + 2.6, y: 0, z: -3.6 },
+              { x: getBbRightX(bbCols) + 2.6, y: 0, z: 3.6 },
+              { x: BB_POS.x, y: 0, z: 5.2 },
+              { x: BB_POS.x, y: 0, z: -5.2 },
+            ];
+            for (const fb of fallbacks) {
+              if (
+                !checkPartFootprintCollision(
+                  { kind: payload.kind, centerWorldPos: fb, socketIds },
+                  prevParts,
+                ).blocked
+              ) {
+                chosenPos = fb;
+                nudged = true;
+                break;
+              }
+            }
+          }
+          if (!nudged) {
             emitSerial('SIM', `Bench space blocked for ${payload.kind}`);
             return;
           }
@@ -1664,6 +2067,7 @@ export function VirtualCircuit({
         const newPart: CustomPlacedPart = {
           id,
           kind: payload.kind,
+          psuVoltage: payload.kind === 'psu' ? (payload.psuVoltage ?? 5) : undefined,
           placementMode: 'bench',
           servoSlotIndex: slotIdx,
           socketIds,
@@ -1674,11 +2078,11 @@ export function VirtualCircuit({
           `Place ${payload.kind.toUpperCase()}`,
         );
         setSelectedPartId(id);
-        emitSerial('SIM', `Placed ${payload.kind} on workbench dock`);
+        emitSerial('SIM', `Placed ${payload.kind} on workbench`);
         return;
       }
 
-      // Breadboard-mounted components (all 11 families)
+      // Breadboard-mounted components (all 15 families including capacitor, diode, transistor, 555 IC)
       const fallbackCol = Math.min(
         bbCols - 6,
         3 + ((prevParts.length * 4) % Math.max(6, bbCols - 9)),
@@ -1686,7 +2090,10 @@ export function VirtualCircuit({
       const baseX = worldPoint?.x ?? BB_POS.x + bbColLocalX(fallbackCol, bbCols);
       const baseZ =
         worldPoint?.z ??
-        (payload.kind === 'button' || payload.kind === 'resistor' || payload.kind === 'sevenseg'
+        (payload.kind === 'button' ||
+        payload.kind === 'resistor' ||
+        payload.kind === 'sevenseg' ||
+        payload.kind === 'ic555'
           ? BB_POS.z
           : payload.kind === 'ultrasonic'
             ? BB_POS.z + 1.416
@@ -1716,6 +2123,19 @@ export function VirtualCircuit({
             bbHoleId('f', col + 1),
           ];
           bbHalf = 'center';
+        } else if (payload.kind === 'ic555') {
+          // Standard 8-pin DIP straddling center trench: pins 1-4 bottom (f), pins 5-8 top (e)
+          sockets = [
+            bbHoleId('f', col),
+            bbHoleId('f', col + 1),
+            bbHoleId('f', col + 2),
+            bbHoleId('f', col + 3),
+            bbHoleId('e', col + 3),
+            bbHoleId('e', col + 2),
+            bbHoleId('e', col + 1),
+            bbHoleId('e', col),
+          ];
+          bbHalf = 'center';
         } else if (payload.kind === 'sevenseg') {
           sockets = [
             bbHoleId('e', col),
@@ -1729,14 +2149,15 @@ export function VirtualCircuit({
         } else if (
           payload.kind === 'pot' ||
           payload.kind === 'slideswitch' ||
-          payload.kind === 'dht11'
+          payload.kind === 'dht11' ||
+          payload.kind === 'transistor'
         ) {
           sockets = [
             bbHoleId(baseSnap.bbRow, col),
             bbHoleId(baseSnap.bbRow, col + 1),
             bbHoleId(baseSnap.bbRow, col + 2),
           ];
-        } else if (payload.kind === 'buzzer') {
+        } else if (payload.kind === 'buzzer' || payload.kind === 'diode') {
           sockets = [bbHoleId(baseSnap.bbRow, col), bbHoleId(baseSnap.bbRow, col + 2)];
         } else if (payload.kind === 'rgb') {
           sockets = [
@@ -1762,11 +2183,14 @@ export function VirtualCircuit({
             sockets = [bbHoleId(baseSnap.bbRow, col), bbHoleId(baseSnap.bbRow, col + 4)];
           }
         } else {
-          // led, ldr
+          // led, ldr, capacitor
           sockets = [bbHoleId(baseSnap.bbRow, col), bbHoleId(baseSnap.bbRow, col + 1)];
         }
         const p0 = getSocketCoord(sockets[0]).pos;
-        const pLast = getSocketCoord(sockets[sockets.length - 1]).pos;
+        const pLast =
+          payload.kind === 'ic555'
+            ? getSocketCoord(sockets[4]).pos
+            : getSocketCoord(sockets[sockets.length - 1]).pos;
         return {
           col,
           sockets,
@@ -1785,10 +2209,12 @@ export function VirtualCircuit({
           ? bbCols - 5
           : payload.kind === 'ultrasonic'
             ? bbCols - 6
-            : payload.kind === 'rgb'
+            : payload.kind === 'rgb' || payload.kind === 'ic555'
               ? bbCols - 4
               : payload.kind === 'pot' ||
                   payload.kind === 'buzzer' ||
+                  payload.kind === 'diode' ||
+                  payload.kind === 'transistor' ||
                   payload.kind === 'slideswitch' ||
                   payload.kind === 'dht11' ||
                   payload.kind === 'sevenseg'
@@ -1844,6 +2270,7 @@ export function VirtualCircuit({
         kind: payload.kind,
         colorName: payload.colorName,
         resistorOhms: payload.kind === 'resistor' ? (payload.resistorOhms ?? 220) : undefined,
+        capacitorUf: payload.kind === 'capacitor' ? (payload.capacitorUf ?? 100) : undefined,
         placementMode: 'breadboard',
         bbCol: chosen.col,
         bbRow: baseSnap.bbRow,
@@ -1870,19 +2297,128 @@ export function VirtualCircuit({
         `Placed ${newPart.kind} at ${s0[1]}${Number(s0[2]) + 1}-${s1[1]}${Number(s1[2]) + 1}`,
       );
     },
-    [boardId, bbCols, commitCircuitMutation, emitSerial],
+    [boardId, bbCols, commitCircuitMutation, emitSerial, onBoardChange],
   );
 
   const handlePlaceCustomPart = useCallback(
     (part: CustomPlacedPart) => {
-      if (isBenchMountKind(part.kind)) {
+      // Strict compatibility guard: enforce Robotics Arena & selected-component compatibility
+      const activeMode = workbenchModeRef.current === 'robotics' ? 'robotics' : 'build';
+      const selectedKind = selectedPartId
+        ? (customPartsRef.current.find((p) => p.id === selectedPartId)?.kind ?? null)
+        : null;
+      const compat = isPartCompatibleWithContext(part.kind, {
+        workbenchMode: activeMode,
+        selectedPartKind: selectedKind,
+        activeBoardId: boardId,
+      });
+      if (!compat.compatible) {
+        emitSerial('SIM', compat.reason ?? `${part.kind} is not compatible with current selection`);
+        return;
+      }
+
+      // 1. Robotics Arena Chassis Snap-Socket Placement
+      if (part.placementMode === 'chassis' && part.chassisSocketId) {
+        const prevParts = customPartsRef.current;
+        const filtered = prevParts.filter(
+          (p) => !(p.placementMode === 'chassis' && p.chassisSocketId === part.chassisSocketId),
+        );
+        commitCircuitMutation(
+          { parts: [...filtered, part], wires: studentWiresRef.current },
+          `Snap ${part.kind.toUpperCase()} to Robot`,
+        );
+        setSelectedPartId(part.id);
+        emitSerial('SIM', `Snapped ${part.kind} into ${part.chassisSocketId}`);
+        return;
+      }
+
+      // 2. Hybrid parts dropped freestanding on the desk outside the breadboard
+      if (part.placementMode === 'bench' && isHybridBreadboardOrBenchKind(part.kind)) {
+        setActiveBoardId(boardId);
+        setBreadboardColumns(bbCols);
+        const prevParts = customPartsRef.current;
+        const maxBenchX = Math.max(12.5, getBbRightX(bbCols) + 4.8);
+        let chosenPos = {
+          x: Math.max(-12.5, Math.min(maxBenchX, part.worldPos.x)),
+          y: 0,
+          z: Math.max(-7.2, Math.min(7.2, part.worldPos.z)),
+        };
+        const id = part.id || `hybrid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const socketIds =
+          part.socketIds && part.socketIds.length > 0
+            ? part.socketIds
+            : part.kind === 'ultrasonic'
+              ? [`offboard:${id}:vcc`, `offboard:${id}:trig`, `offboard:${id}:echo`, `offboard:${id}:gnd`]
+              : part.kind === 'pot'
+                ? [`offboard:${id}:vcc`, `offboard:${id}:wiper`, `offboard:${id}:gnd`]
+                : [`offboard:${id}:vcc`, `offboard:${id}:gnd`, `offboard:${id}:scl`, `offboard:${id}:sda`];
+
+        if (
+          checkPartFootprintCollision(
+            { kind: part.kind, centerWorldPos: chosenPos, socketIds },
+            prevParts,
+          ).blocked
+        ) {
+          const offsets: Array<[number, number]> = [
+            [2.0, 0],
+            [-2.0, 0],
+            [0, 2.0],
+            [0, -2.0],
+            [2.4, 2.0],
+            [-2.4, -2.0],
+          ];
+          for (const [dx, dz] of offsets) {
+            const cand = {
+              x: Math.max(-12.5, Math.min(maxBenchX, chosenPos.x + dx)),
+              y: 0,
+              z: Math.max(-7.2, Math.min(7.2, chosenPos.z + dz)),
+            };
+            if (
+              !checkPartFootprintCollision(
+                { kind: part.kind, centerWorldPos: cand, socketIds },
+                prevParts,
+              ).blocked
+            ) {
+              chosenPos = cand;
+              break;
+            }
+          }
+        }
+        const newPart: CustomPlacedPart = {
+          ...part,
+          id,
+          mountType: 'hybrid',
+          placementMode: 'bench',
+          socketIds,
+          worldPos: chosenPos,
+        };
+        commitCircuitMutation(
+          { parts: [...prevParts, newPart], wires: studentWiresRef.current },
+          `Place ${part.kind.toUpperCase()} on Desk`,
+        );
+        setSelectedPartId(id);
+        if (part.kind === 'pot') {
+          setCustomPotValues((potPrev) => ({ ...potPrev, [id]: 512 }));
+        }
+        emitSerial('SIM', `Placed hybrid ${part.kind} freestanding on workbench`);
+        return;
+      }
+
+      if (part.kind === 'arduino' || part.kind === 'breadboard') {
+        snapAndPlaceCustomPart({ kind: part.kind });
+      } else if (isBenchMountKind(part.kind)) {
         snapAndPlaceCustomPart(
-          { kind: part.kind },
+          { kind: part.kind, psuVoltage: part.psuVoltage },
           { x: part.worldPos.x, z: part.worldPos.z },
         );
       } else if (part.socketIds && part.socketIds.length > 0 && part.bbCol !== undefined) {
         snapAndPlaceCustomPart(
-          { kind: part.kind, colorName: part.colorName, resistorOhms: part.resistorOhms },
+          {
+            kind: part.kind,
+            colorName: part.colorName,
+            resistorOhms: part.resistorOhms,
+            capacitorUf: part.capacitorUf,
+          },
           { x: part.worldPos.x, z: part.worldPos.z },
           {
             bbCol: part.bbCol,
@@ -1897,10 +2433,267 @@ export function VirtualCircuit({
           kind: part.kind,
           colorName: part.colorName,
           resistorOhms: part.resistorOhms,
+          capacitorUf: part.capacitorUf,
+          psuVoltage: part.psuVoltage,
         });
       }
     },
-    [snapAndPlaceCustomPart],
+    [boardId, bbCols, selectedPartId, commitCircuitMutation, emitSerial, snapAndPlaceCustomPart],
+  );
+
+  // Magic Smoke 1-Click Auto-Fix Handler (invoked after user reviews Step-by-Step Fix Preview)
+  const handleApplyAutoFix = useCallback(
+    (fault: CircuitFault) => {
+      const prevParts = customPartsRef.current;
+      const prevWires = studentWiresRef.current;
+      const { actionKind, targetPartId, targetWireIds, recommendedOhms } = fault.fixPreview;
+
+      if (actionKind === 'remove_short_wire') {
+        const removeSet = new Set(targetWireIds ?? []);
+        const nextWires =
+          removeSet.size > 0
+            ? prevWires.filter((w) => !removeSet.has(w.id))
+            : prevWires.filter((w) => {
+                const a = w.fromSocketId.toLowerCase();
+                const b = w.toSocketId.toLowerCase();
+                const isDirectShort =
+                  ((a.includes('5v') || a.includes('3v3') || a.endsWith(':pos')) &&
+                    (b.includes('gnd') || b.endsWith(':neg'))) ||
+                  ((b.includes('5v') || b.includes('3v3') || b.endsWith(':pos')) &&
+                    (a.includes('gnd') || a.endsWith(':neg')));
+                return !isDirectShort;
+              });
+        commitCircuitMutation(
+          { parts: prevParts, wires: nextWires },
+          'Auto-Fix Short Circuit',
+        );
+        soundEffects.playDrag();
+        emitSerial('SIM', 'Auto-Fix: Removed short-circuit jumper wire');
+        return;
+      }
+
+      if (actionKind === 'flip_polarity' && targetPartId) {
+        const target = prevParts.find((p) => p.id === targetPartId);
+        if (!target) return;
+        if (target.kind === 'l298n') {
+          const v12Sock = `offboard:${target.id}:v12`;
+          const gndSock = `offboard:${target.id}:gnd`;
+          const nextWires = prevWires.map((w) => {
+            const swap = (s: string) => (s === v12Sock ? gndSock : s === gndSock ? v12Sock : s);
+            return { ...w, fromSocketId: swap(w.fromSocketId), toSocketId: swap(w.toSocketId) };
+          });
+          commitCircuitMutation(
+            { parts: prevParts, wires: nextWires },
+            'Auto-Fix L298N Polarity',
+          );
+        } else {
+          const nextParts = prevParts.map((p) =>
+            p.id === targetPartId ? { ...p, reversed: !p.reversed } : p,
+          );
+          commitCircuitMutation(
+            { parts: nextParts, wires: prevWires },
+            `Auto-Fix Flip ${target.kind.toUpperCase()}`,
+          );
+        }
+        soundEffects.playDrag();
+        emitSerial('SIM', `Auto-Fix: Flipped polarity on ${target.kind}`);
+        return;
+      }
+
+      if (actionKind === 'insert_resistor') {
+        const ledId = targetPartId ?? fault.partId;
+        const led = prevParts.find((p) => p.id === ledId && p.kind === 'led');
+        if (!led || led.socketIds.length < 2) return;
+        setActiveBoardId(boardId);
+        setBreadboardColumns(bbCols);
+
+        const anodeSock = led.reversed ? led.socketIds[1] : led.socketIds[0];
+        const partsOfSock = anodeSock.split(':'); // bb:row:col
+        const anodeRow = (partsOfSock[1] ?? 'd') as 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j';
+        const anodeCol = Number(partsOfSock[2] ?? led.bbCol ?? 5);
+        const isTopStrip = ['a', 'b', 'c', 'd', 'e'].includes(anodeRow);
+        const stripRows = isTopStrip ? ['a', 'b', 'c', 'd', 'e'] : ['f', 'g', 'h', 'i', 'j'];
+
+        // Try bridging vertically across the breadboard trench at anodeCol (d <-> g)
+        const nearLeg = isTopStrip ? bbHoleId('e', anodeCol) : bbHoleId('f', anodeCol);
+        const farLeg = isTopStrip ? bbHoleId('f', anodeCol) : bbHoleId('e', anodeCol);
+        const farWireSocket = isTopStrip ? bbHoleId('h', anodeCol) : bbHoleId('b', anodeCol);
+        const vertSockets = [bbHoleId('d', anodeCol), bbHoleId('g', anodeCol)];
+        const p0 = getSocketCoord(vertSockets[0]).pos;
+        const p1 = getSocketCoord(vertSockets[1]).pos;
+        const vertPos = { x: (p0.x + p1.x) / 2, y: BB_TOP_Y, z: (p0.z + p1.z) / 2 };
+
+        let resSockets = vertSockets;
+        let resPos = vertPos;
+        let resVertical = true;
+        let resHalf: 'top' | 'bottom' | 'center' = 'center';
+        let resRow: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' = 'd';
+        let resCol = anodeCol;
+        let rerouteTargetSocket = farWireSocket;
+
+        const vertCheck = checkPartFootprintCollision(
+          {
+            kind: 'resistor',
+            centerWorldPos: vertPos,
+            vertical: true,
+            bbHalf: 'center',
+            socketIds: vertSockets,
+          },
+          prevParts,
+        );
+
+        if (vertCheck.blocked) {
+          // Fallback: horizontal 4-column resistor starting in anodeCol on a free row of the same strip
+          const altCol = anodeCol >= 4 ? anodeCol - 4 : Math.min(bbCols - 5, anodeCol);
+          const endCol = anodeCol >= 4 ? anodeCol : altCol + 4;
+          const farCol = anodeCol >= 4 ? altCol : endCol;
+          const altRow = isTopStrip ? (anodeRow === 'b' ? 'c' : 'b') : (anodeRow === 'i' ? 'h' : 'i');
+          resSockets = [bbHoleId(altRow, altCol), bbHoleId(altRow, endCol)];
+          const hp0 = getSocketCoord(resSockets[0]).pos;
+          const hp1 = getSocketCoord(resSockets[1]).pos;
+          resPos = { x: (hp0.x + hp1.x) / 2, y: BB_TOP_Y, z: (hp0.z + hp1.z) / 2 };
+          resVertical = false;
+          resHalf = isTopStrip ? 'top' : 'bottom';
+          resRow = altRow;
+          resCol = altCol;
+          rerouteTargetSocket = bbHoleId(isTopStrip ? 'a' : 'j', farCol);
+        }
+
+        const newResistor: CustomPlacedPart = {
+          id: `autofix-res-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          kind: 'resistor',
+          resistorOhms: recommendedOhms ?? 220,
+          mountType: 'breadboard',
+          placementMode: 'breadboard',
+          bbCol: resCol,
+          bbRow: resRow,
+          bbHalf: resHalf,
+          vertical: resVertical,
+          socketIds: resSockets,
+          worldPos: resPos,
+        };
+
+        // Re-terminate any wire touching the LED's anode strip onto the far side of the new 220Ω resistor
+        const isInAnodeStrip = (sid: string) => {
+          const sp = sid.split(':');
+          return sp[0] === 'bb' && Number(sp[2]) === anodeCol && stripRows.includes(sp[1]);
+        };
+        const nextWires = prevWires.map((w) => {
+          if (isInAnodeStrip(w.fromSocketId)) {
+            return { ...w, fromSocketId: rerouteTargetSocket };
+          }
+          if (isInAnodeStrip(w.toSocketId)) {
+            return { ...w, toSocketId: rerouteTargetSocket };
+          }
+          return w;
+        });
+
+        // Silence unused helper lint while preserving nearLeg/farLeg intent
+        void nearLeg;
+        void farLeg;
+
+        commitCircuitMutation(
+          { parts: [...prevParts, newResistor], wires: nextWires },
+          `Auto-Fix Insert ${recommendedOhms ?? 220}Ω Resistor`,
+        );
+        soundEffects.playDrag();
+        emitSerial(
+          'SIM',
+          `Auto-Fix: Inserted ${recommendedOhms ?? 220}Ω resistor in series with LED`,
+        );
+      }
+    },
+    [boardId, bbCols, commitCircuitMutation, emitSerial],
+  );
+
+  const handleSpawnUnwiredRoverKit = useCallback(() => {
+    const preset = createUnwiredRoverKitPreset();
+    setWorkbenchMode('robotics');
+    setPendingWireStartSocketId(null);
+    setSelectedPartId(null);
+    setBuildTool('wire');
+    setRoboticsDriveMode(false);
+    commitCircuitMutation(
+      { parts: preset.parts, wires: preset.wires },
+      'Mount Unwired 2WD Rover Kit',
+    );
+    setResetRoverNonce((n) => n + 1);
+    soundEffects.playDrag();
+    emitSerial(
+      'SIM',
+      'Mounted Unwired 2WD Rover Kit — use Wire Tool (W) to manually wire Battery -> L298N -> Motors & Arduino pins (D5..D12), then write code to drive!',
+    );
+  }, [commitCircuitMutation, emitSerial]);
+
+  const handleSpawnStarterRover = useCallback(() => {
+    const preset = createStarterRoverPreset();
+    setWorkbenchMode('robotics');
+    setPendingWireStartSocketId(null);
+    setSelectedPartId(null);
+    commitCircuitMutation(
+      { parts: preset.parts, wires: preset.wires },
+      'Load Pre-Wired 2WD Rover',
+    );
+    setRoboticsDriveMode(false);
+    setResetRoverNonce((n) => n + 1);
+    soundEffects.playDrag();
+    emitSerial(
+      'SIM',
+      'Loaded Pre-Wired 2WD Rover (D5=ENA, D6/D7=Left, D8/D9=Right, D10=ENB, D11/D12=Sonar). Write Blockly/Arduino code & toggle Drive Test to drive!',
+    );
+  }, [commitCircuitMutation, emitSerial]);
+
+  const handleLoadRobotPreset = useCallback(
+    (targetBoardId: BoardId, prewired: boolean) => {
+      setActiveBoardId(targetBoardId);
+      onBoardChange?.(targetBoardId);
+      const hardware = buildBoardRoverHardware(targetBoardId, prewired);
+      const presetInfo = hardware.preset;
+      setWorkbenchMode('robotics');
+      setPendingWireStartSocketId(null);
+      setSelectedPartId(null);
+      commitCircuitMutation(
+        { parts: hardware.parts, wires: hardware.wires },
+        `Load ${presetInfo.name}`,
+      );
+      if (onLoadWorkspaceState) {
+        onLoadWorkspaceState(
+          buildRoverAvoidanceWorkspaceState(presetInfo),
+          presetInfo.name,
+        );
+      }
+      setRoboticsDriveMode(prewired);
+      if (prewired) {
+        setIsRunning(true);
+      }
+      setResetRoverNonce((n) => n + 1);
+      soundEffects.playDrag();
+      emitSerial(
+        'SIM',
+        `Loaded ${presetInfo.name} (${presetInfo.badge}) — sonar avoidance code ready! Drag arena blocks mid-drive to test live obstacle sensing.`,
+      );
+    },
+    [commitCircuitMutation, emitSerial, onBoardChange, onLoadWorkspaceState],
+  );
+
+  const handleResetRover = useCallback(() => {
+    setResetRoverNonce((n) => n + 1);
+    emitSerial('SIM', 'Reset robot & arena obstacles to starting positions');
+  }, [emitSerial]);
+
+  const handleRoboticsTelemetryUpdate = useCallback(
+    (t: {
+      leftRpm: number;
+      rightRpm: number;
+      sonarCm: number;
+      echoUs: number;
+      obstacleDetected: boolean;
+    }) => {
+      setRoboticsTelemetry(t);
+      const roundedCm = Math.max(2, Math.min(400, Math.round(t.sonarCm)));
+      setUltrasonicCm((prev) => (Math.abs(prev - roundedCm) >= 1 ? roundedCm : prev));
+    },
+    [],
   );
 
   const handleRemoveCustomPart = useCallback(
@@ -1908,7 +2701,20 @@ export function VirtualCircuit({
       const targetPart = customPartsRef.current.find((p) => p.id === id);
       const nextParts = customPartsRef.current.filter((p) => p.id !== id);
       let nextWires = studentWiresRef.current;
-      if (targetPart && isBenchMountKind(targetPart.kind)) {
+      if (targetPart?.kind === 'arduino') {
+        nextWires = studentWiresRef.current.filter(
+          (w) => !w.fromSocketId.startsWith('uno:') && !w.toSocketId.startsWith('uno:'),
+        );
+      } else if (targetPart?.kind === 'breadboard') {
+        nextWires = studentWiresRef.current.filter(
+          (w) => !w.fromSocketId.startsWith('bb:') && !w.toSocketId.startsWith('bb:'),
+        );
+      } else if (
+        targetPart &&
+        (isBenchMountKind(targetPart.kind) ||
+          targetPart.placementMode === 'bench' ||
+          targetPart.placementMode === 'chassis')
+      ) {
         const prefixA = `offboard:student_servo_${id}:`;
         const prefixB = `offboard:${id}:`;
         nextWires = studentWiresRef.current.filter(
@@ -2120,9 +2926,47 @@ export function VirtualCircuit({
     [commitCircuitMutation, onBoardChange, emitSerial],
   );
 
-  // Build Mode Keyboard Shortcuts (Esc, V/W/X, R, Delete/Backspace, Ctrl+S, optional Ctrl+Z)
+  const handleLoadAutosave = useCallback(() => {
+    const draft = loadActiveCircuitDraft() ?? autosaveDraft;
+    if (!draft) return;
+    setActiveCircuitId(draft.id);
+    setActiveCircuitName(draft.name || 'Untitled Circuit');
+    commitCircuitMutation(
+      {
+        parts: draft.parts,
+        wires: draft.wires,
+        bbCols: Math.max(30, Math.min(60, draft.bbCols || 30)),
+      },
+      `Restore Autosave "${draft.name || 'Untitled Circuit'}"`,
+      true,
+    );
+    setPendingWireStartSocketId(null);
+    setSelectedPartId(null);
+    setUndoStack([]);
+    setHasUnsavedChanges(true);
+    if (!standaloneBuildMode) {
+      setWorkbenchMode('build');
+    }
+    if (onBoardChange && draft.boardId) {
+      onBoardChange(draft.boardId);
+    }
+    emitSerial('SIM', `Restored autosave "${draft.name || 'Untitled Circuit'}" (${draft.parts.length} parts)`);
+  }, [autosaveDraft, commitCircuitMutation, standaloneBuildMode, onBoardChange, emitSerial]);
+
+  const handleClearAutosave = useCallback(() => {
+    clearActiveCircuitDraft();
+    try {
+      window.localStorage.removeItem(SANDBOX_CIRCUIT_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setAutosaveDraft(null);
+    emitSerial('SIM', 'Discarded saved autosave draft');
+  }, [emitSerial]);
+
+  // Build & Robotics Mode Keyboard Shortcuts (Esc, V/W/X, R, Delete/Backspace, Ctrl+S, optional Ctrl+Z)
   useEffect(() => {
-    if (workbenchMode !== 'build') return;
+    if (workbenchMode === 'autowire') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (libraryOpen || schematicOpen) return;
       const target = e.target as HTMLElement | null;
@@ -2170,7 +3014,12 @@ export function VirtualCircuit({
         const p = customPartsRef.current.find((c) => c.id === selectedPartId);
         if (p?.kind === 'resistor') {
           handleRotateResistor(selectedPartId);
-        } else if (p?.kind === 'led' || p?.kind === 'buzzer') {
+        } else if (
+          p?.kind === 'led' ||
+          p?.kind === 'buzzer' ||
+          p?.kind === 'capacitor' ||
+          p?.kind === 'diode'
+        ) {
           handleFlipPartPolarity(selectedPartId);
         }
       }
@@ -2198,7 +3047,28 @@ export function VirtualCircuit({
         standaloneBuildMode={standaloneBuildMode}
         workbenchMode={workbenchMode}
         onWorkbenchModeChange={(m) => {
-          if (standaloneBuildMode) return;
+          if (standaloneBuildMode && m === 'autowire') return;
+          if (m !== 'robotics') {
+            setRoboticsDriveMode(false);
+          }
+          // When leaving Robotics Arena back to Workbench, cleanly spread any
+          // chassis-mounted rover parts onto free desk spots so they NEVER stack on the board!
+          if (workbenchMode === 'robotics' && m === 'build' && customPartsRef.current.length > 0) {
+            const hasChassisParts = customPartsRef.current.some(
+              (p) => p.placementMode === 'chassis',
+            );
+            const { parts: spreadParts, movedCount } = resolveWorkbenchCollisions(
+              customPartsRef.current,
+              bbColsRef.current,
+              boardId,
+            );
+            if (hasChassisParts || movedCount > 0) {
+              commitCircuitMutation(
+                { parts: spreadParts, wires: studentWiresRef.current },
+                'Arrange Bench Components',
+              );
+            }
+          }
           setWorkbenchMode(m);
           setPendingWireStartSocketId(null);
           setSelectedPartId(null);
@@ -2248,6 +3118,7 @@ export function VirtualCircuit({
         onDhtHumidityChange={setDhtHumidityPct}
         slideSwitchStates={slideSwitchStates}
         onToggleSlideSwitch={handleToggleSlideSwitch}
+        onCycleMultimeterMode={handleCycleMultimeterMode}
         customParts={customParts}
         customLedLit={customLedLit}
         customPressedButtons={customPressedButtons}
@@ -2294,6 +3165,27 @@ export function VirtualCircuit({
         onButtonChange={handleButtonChange}
         onPotChange={handlePotChange}
         onUltrasonicDistanceChange={handleUltrasonicDistanceChange}
+        autosaveAvailable={!disableAutosave && Boolean(autosaveDraft)}
+        autosaveName={autosaveDraft?.name}
+        onLoadAutosave={!disableAutosave && autosaveDraft ? handleLoadAutosave : undefined}
+        xrayMode={xrayMode}
+        onToggleXRayMode={() => setXrayMode((v) => !v)}
+        showPinLabels={showPinLabels}
+        onTogglePinLabels={() => setShowPinLabels((v) => !v)}
+        onApplyAutoFix={handleApplyAutoFix}
+        roboticsDriveMode={roboticsDriveMode}
+        onToggleRoboticsDriveMode={() => setRoboticsDriveMode((v) => !v)}
+        sonarConeVisible={sonarConeVisible}
+        onToggleSonarCone={() => setSonarConeVisible((v) => !v)}
+        onSpawnUnwiredRoverKit={handleSpawnUnwiredRoverKit}
+        onSpawnStarterRover={handleSpawnStarterRover}
+        onLoadRobotPreset={handleLoadRobotPreset}
+        onResetRover={handleResetRover}
+        resetRoverNonce={resetRoverNonce}
+        roboticsTelemetry={roboticsTelemetry}
+        onRoboticsTelemetryUpdate={handleRoboticsTelemetryUpdate}
+        extraSensors={extraSensors}
+        onExtraSensorsChange={handleExtraSensorsChange}
       />
 
       {/* 2D Engineering Circuit Schematic Diagram Modal */}
@@ -2327,6 +3219,9 @@ export function VirtualCircuit({
         onRenameCircuit={handleRenameSavedCircuit}
         onDeleteCircuit={handleDeleteSavedCircuit}
         onImportCircuit={handleImportCircuit}
+        autosaveDraft={disableAutosave ? null : autosaveDraft}
+        onLoadAutosave={disableAutosave ? undefined : handleLoadAutosave}
+        onClearAutosave={disableAutosave ? undefined : handleClearAutosave}
       />
     </div>
   );

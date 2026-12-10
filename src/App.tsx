@@ -18,6 +18,7 @@ import {
   Play,
   Redo2,
   Save,
+  ShieldCheck,
   Sparkles,
   Undo2,
   Upload,
@@ -32,16 +33,33 @@ import {
   type HardwareConnection,
   type UploadProgress,
 } from './arduino/flasher';
-import { STARTER_PROJECTS } from './arduino/starterProjects';
 import {
+  inferTemplateClassFromStudentClass,
+  STARTER_PROJECTS,
+  TEMPLATE_CLASSES,
+  type TemplateClassId,
+} from './arduino/starterProjects';
+import {
+  BOARD_GROUPS,
   BOARD_PROFILES,
   type BoardId,
   type ProgramAst,
   type SavedProject,
 } from './arduino/types';
+import {
+  checkIsTeacher,
+  fetchStudentActivity,
+  getStudentProfile,
+  logStudentActivity,
+  subscribeStudentProfile,
+  updateStudentProgress,
+} from './classroom/classroomService';
+import type { ActivityEvent, StudentProfile } from './classroom/classroomTypes';
 import { AiCodingBuddy } from './components/AiCodingBuddy';
 import { AuthErrorModal } from './components/AuthErrorModal';
 import { BlocklyEditor } from './components/BlocklyEditor';
+import { ClassroomAuthPortal } from './components/classroom/ClassroomAuthPortal';
+import { TeacherDashboard } from './components/classroom/TeacherDashboard';
 import { CodePreviewPanel } from './components/CodePreviewPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BluetoothErrorModal, UploadProgressModal } from './components/HardwareModals';
@@ -70,7 +88,6 @@ import {
 } from './firebase';
 import {
   deleteLocalCircuit,
-  loadActiveCircuitDraft,
   loadLocalCircuits,
   renameLocalCircuit,
 } from './utils/circuitStorage';
@@ -80,7 +97,6 @@ import {
   saveLocalProject,
 } from './utils/projectStorage';
 import { soundEffects } from './utils/soundEffects';
-import { SANDBOX_CIRCUIT_STORAGE_KEY } from './components/workbench3d/circuitChallenges';
 import type { SavedCircuit, StudentPart, StudentWire } from './components/workbench3d/studentCircuitTypes';
 
 const EMPTY_AST: ProgramAst = {
@@ -126,7 +142,7 @@ const BLANK_WORKSPACE_STATE: Record<string, unknown> = {
   },
 };
 
-type AppView = 'landing' | 'dashboard' | 'editor' | 'circuit_lab';
+type AppView = 'landing' | 'auth' | 'dashboard' | 'teacher' | 'editor' | 'circuit_lab';
 type HistoryOrigin = 'blocks' | 'simulator' | 'circuit_lab';
 
 interface GlobalHistorySnapshot {
@@ -147,32 +163,11 @@ interface GlobalHistoryStack {
 
 const MAX_GLOBAL_HISTORY = 60;
 
-function loadInitialAppCircuit(): {
+const FRESH_CIRCUIT_BENCH: {
   parts: StudentPart[];
   wires: StudentWire[];
   bbCols: number;
-} {
-  const draft = loadActiveCircuitDraft();
-  if (draft) {
-    return {
-      parts: draft.parts,
-      wires: draft.wires,
-      bbCols: Math.max(30, Math.min(60, draft.bbCols || 30)),
-    };
-  }
-  try {
-    const raw = window.localStorage.getItem(SANDBOX_CIRCUIT_STORAGE_KEY);
-    if (!raw) return { parts: [], wires: [], bbCols: 30 };
-    const parsed = JSON.parse(raw) as { parts?: StudentPart[]; wires?: StudentWire[] };
-    return {
-      parts: Array.isArray(parsed.parts) ? parsed.parts : [],
-      wires: Array.isArray(parsed.wires) ? parsed.wires : [],
-      bbCols: 30,
-    };
-  } catch {
-    return { parts: [], wires: [], bbCols: 30 };
-  }
-}
+} = { parts: [], wires: [], bbCols: 30 };
 
 function snapshotContentKey(snap: GlobalHistorySnapshot): string {
   return JSON.stringify({
@@ -204,11 +199,10 @@ function TinkerBlocksStudio() {
   const [activeBuildCircuit, setActiveBuildCircuit] = useState<SavedCircuit | null>(null);
   const [activeBuildCircuitNonce, setActiveBuildCircuitNonce] = useState(0);
 
-  // Lifted canonical 3D Build Mode circuit state (persists seamlessly across view switches & Undo/Redo)
-  const initialAppCircuit = useMemo(() => loadInitialAppCircuit(), []);
-  const [circuitParts, setCircuitParts] = useState<StudentPart[]>(initialAppCircuit.parts);
-  const [circuitWires, setCircuitWires] = useState<StudentWire[]>(initialAppCircuit.wires);
-  const [circuitBbCols, setCircuitBbCols] = useState<number>(initialAppCircuit.bbCols);
+  // Lifted canonical 3D Build Mode circuit state (starts fresh; previous work is recoverable from Autosave)
+  const [circuitParts, setCircuitParts] = useState<StudentPart[]>(FRESH_CIRCUIT_BENCH.parts);
+  const [circuitWires, setCircuitWires] = useState<StudentWire[]>(FRESH_CIRCUIT_BENCH.wires);
+  const [circuitBbCols, setCircuitBbCols] = useState<number>(FRESH_CIRCUIT_BENCH.bbCols);
 
   const controlledCircuit = useMemo(
     () => ({
@@ -227,14 +221,22 @@ function TinkerBlocksStudio() {
     return () => window.clearTimeout(timer);
   }, [studioMode]);
 
+  const lastSimLogMsRef = useRef<number>(0);
+
   const handleLaunchSimulator = useCallback(() => {
     setSimInitialWorkbenchMode('autowire');
     setStudioMode('simulator');
     setSimAutoStartSignal((n) => n + 1);
+    const currUser = auth.currentUser;
+    const now = Date.now();
+    if (currUser && now - lastSimLogMsRef.current > 30_000) {
+      lastSimLogMsRef.current = now;
+      void updateStudentProgress(currUser.uid, { incrementSimulationRuns: true });
+    }
   }, []);
 
-  // Inline editable project title + Saved status
-  const [projectTitle, setProjectTitle] = useState('Blinking LED');
+  // Inline editable project title + Saved status (starts on a clean blank project)
+  const [projectTitle, setProjectTitle] = useState('Untitled Project');
   const [activeLocalId, setActiveLocalId] = useState<string>('active_workspace_draft');
   const [activeCloudId, setActiveCloudId] = useState<string | undefined>(undefined);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
@@ -248,7 +250,7 @@ function TinkerBlocksStudio() {
     preserveViewport?: boolean;
   }>({
     version: 1,
-    state: STARTER_PROJECTS[0].workspaceState,
+    state: BLANK_WORKSPACE_STATE,
     clearHistory: true,
   });
 
@@ -262,11 +264,11 @@ function TinkerBlocksStudio() {
   const [globalHistory, setGlobalHistory] = useState<GlobalHistoryStack>(() => ({
     past: [],
     present: {
-      workspaceState: STARTER_PROJECTS[0].workspaceState,
+      workspaceState: BLANK_WORKSPACE_STATE,
       boardId: 'uno-hc05',
-      circuitParts: initialAppCircuit.parts,
-      circuitWires: initialAppCircuit.wires,
-      circuitBbCols: initialAppCircuit.bbCols,
+      circuitParts: FRESH_CIRCUIT_BENCH.parts,
+      circuitWires: FRESH_CIRCUIT_BENCH.wires,
+      circuitBbCols: FRESH_CIRCUIT_BENCH.bbCols,
       label: 'Initial State',
       origin: 'blocks',
     },
@@ -407,6 +409,7 @@ function TinkerBlocksStudio() {
   // Header Menus (File ▾, Templates ▾) & Wiring Modal
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [studioTemplateClass, setStudioTemplateClass] = useState<TemplateClassId | 'all'>('class-5');
   const [wiringOpen, setWiringOpen] = useState(false);
   const fileMenuRef = useRef<HTMLDivElement | null>(null);
   const templatesMenuRef = useRef<HTMLDivElement | null>(null);
@@ -424,10 +427,14 @@ function TinkerBlocksStudio() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  // Firebase Auth & Project Library (Cloud Firestore + localStorage)
+  // Firebase Auth, Classroom Roles & Project Library (Cloud Firestore + localStorage)
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authPortalTab, setAuthPortalTab] = useState<'student' | 'teacher'>('student');
+  const [isTeacher, setIsTeacher] = useState(false);
+  const [studentProfile, setStudentProfile] = useState<StudentProfile | null>(null);
+  const [studentActivity, setStudentActivity] = useState<ActivityEvent[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudProjects, setCloudProjects] = useState<SavedProject[]>([]);
   const [cloudCircuits, setCloudCircuits] = useState<SavedCircuit[]>([]);
@@ -533,6 +540,14 @@ function TinkerBlocksStudio() {
   const handleExplicitSave = async () => {
     setFileMenuOpen(false);
     await persistActiveWorkspace(projectTitle, true);
+    if (user && studentProfile) {
+      void logStudentActivity(user.uid, {
+        kind: 'project_saved',
+        title: projectTitle.trim() || 'Untitled Sketch',
+        detail: `Saved Blockly sketch (${BOARD_PROFILES[selectedBoard].shortLabel})`,
+        boardId: selectedBoard,
+      });
+    }
   };
 
   const handleWorkspaceChange = useCallback(
@@ -590,37 +605,102 @@ function TinkerBlocksStudio() {
     setFileMenuOpen(false);
   };
 
-  // Auth listener: routes signed-in user to My Projects Dashboard, signed-out user to Landing Page
+  // Auth listener: resolves Teacher vs Student role and routes signed-in sessions safely
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
 
-      if (firebaseUser) {
-        isGuestSessionRef.current = false;
-        void ensureUserAccount(firebaseUser).catch((err) => {
-          console.error('Could not sync user account:', err);
-          showAuthDbError(err, () => {
-            void ensureUserAccount(firebaseUser).catch((retryErr) => showAuthDbError(retryErr));
-          });
-        });
-        setView((prev) => (prev === 'landing' ? 'dashboard' : prev));
-      } else {
+      if (!firebaseUser) {
+        setIsTeacher(false);
+        setStudentProfile(null);
+        setStudentActivity([]);
         setActiveCloudId(undefined);
         setCloudProjects([]);
         setCloudCircuits([]);
         setView((prev) =>
-          prev === 'circuit_lab' || (isGuestSessionRef.current && prev === 'editor')
+          prev === 'circuit_lab' ||
+          prev === 'auth' ||
+          (isGuestSessionRef.current && prev === 'editor')
             ? prev
             : 'landing',
         );
+        return;
       }
+
+      isGuestSessionRef.current = false;
+
+      void (async () => {
+        const teacher = await checkIsTeacher(firebaseUser);
+        if (!active) return;
+        setIsTeacher(teacher);
+
+        if (teacher) {
+          setStudentProfile(null);
+          setStudentActivity([]);
+          void ensureUserAccount(firebaseUser).catch(() => undefined);
+          setView((prev) => (prev === 'landing' ? 'teacher' : prev));
+          return;
+        }
+
+        // If user is mid-registration inside ClassroomAuthPortal, do not interrupt the welcome screen
+        if (viewRef.current === 'auth') {
+          return;
+        }
+
+        const profile = await getStudentProfile(firebaseUser.uid);
+        if (!active) return;
+
+        if (profile) {
+          setStudentProfile(profile);
+          setView((prev) => (prev === 'landing' ? 'dashboard' : prev));
+        } else {
+          setStudentProfile(null);
+          void ensureUserAccount(firebaseUser).catch((err) => {
+            console.error('Could not sync user account:', err);
+          });
+          setView((prev) => (prev === 'landing' ? 'dashboard' : prev));
+        }
+      })();
     });
-    return () => unsub();
-  }, [showAuthDbError]);
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  // Live subscription to Student Profile & Activity when signed in as a student
+  useEffect(() => {
+    if (!authReady || !user || isTeacher || view === 'auth') return;
+    const unsubProfile = subscribeStudentProfile(user.uid, (profile) => {
+      setStudentProfile(profile);
+    });
+    return () => unsubProfile();
+  }, [authReady, user, isTeacher, view]);
 
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !user || isTeacher || view !== 'dashboard') return;
+    void fetchStudentActivity(user.uid, 40)
+      .then((events) => setStudentActivity(events))
+      .catch(() => undefined);
+  }, [authReady, user, isTeacher, view]);
+
+  // Keep student profile counters synced cleanly with cloud projects & circuits
+  useEffect(() => {
+    if (!user || !studentProfile || cloudLoading || isTeacher) return;
+    const projDiff = studentProfile.projectCount !== cloudProjects.length;
+    const cktDiff = studentProfile.circuitCount !== cloudCircuits.length;
+    if (!projDiff && !cktDiff) return;
+    void updateStudentProgress(user.uid, {
+      projectCount: cloudProjects.length,
+      circuitCount: cloudCircuits.length,
+    });
+  }, [user, studentProfile, cloudLoading, isTeacher, cloudProjects.length, cloudCircuits.length]);
+
+  useEffect(() => {
+    if (!authReady || !user || view === 'auth') {
       setCloudProjects([]);
       setCloudCircuits([]);
       setCloudLoading(false);
@@ -654,7 +734,12 @@ function TinkerBlocksStudio() {
       unsubProjects();
       unsubCircuits();
     };
-  }, [authReady, user, showAuthDbError]);
+  }, [authReady, user, view, showAuthDbError]);
+
+  const handleOpenClassroomPortal = (tab: 'student' | 'teacher' = 'student') => {
+    setAuthPortalTab(tab);
+    setView('auth');
+  };
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
@@ -671,28 +756,47 @@ function TinkerBlocksStudio() {
 
   const handleSignOut = async () => {
     isGuestSessionRef.current = false;
+    setIsTeacher(false);
+    setStudentProfile(null);
+    setStudentActivity([]);
     setActiveCloudId(undefined);
     await signOutUser();
     setView('landing');
   };
 
+  const handleChallengeCompleted = useCallback(
+    (_challengeId: string, challengeTitle: string, allCompletedIds: string[]) => {
+      if (!user || isTeacher) return;
+      void updateStudentProgress(user.uid, { completedChallengeIds: allCompletedIds });
+      void logStudentActivity(user.uid, {
+        kind: 'lab_completed',
+        title: challengeTitle,
+        detail: `Completed 3D Circuit Lab challenge (${allCompletedIds.length}/6)`,
+        boardId: selectedBoard,
+      });
+    },
+    [user, isTeacher, selectedBoard],
+  );
+
   const handleEnterGuestMode = (starterId?: string) => {
     isGuestSessionRef.current = true;
     const starter = starterId
-      ? STARTER_PROJECTS.find((s) => s.id === starterId) ?? STARTER_PROJECTS[0]
-      : STARTER_PROJECTS[0];
-    setSelectedBoard(starter.recommendedBoard);
-    setProjectTitle(starter.name);
+      ? STARTER_PROJECTS.find((s) => s.id === starterId)
+      : undefined;
+    const nextBoard = starter?.recommendedBoard ?? 'uno-hc05';
+    const nextWorkspace = starter ? starter.workspaceState : BLANK_WORKSPACE_STATE;
+    setSelectedBoard(nextBoard);
+    setProjectTitle(starter?.name ?? 'Untitled Project');
     setActiveCloudId(undefined);
-    setActiveLocalId(`guest_${starter.id}_${Date.now()}`);
+    setActiveLocalId(`guest_${starter?.id ?? 'blank'}_${Date.now()}`);
     setSaveStatus('saved');
     setWorkspaceLoadSignal((prev) => ({
       version: prev.version + 1,
-      state: starter.workspaceState,
+      state: nextWorkspace,
       clearHistory: true,
     }));
     resetGlobalHistory(
-      { workspaceState: starter.workspaceState, boardId: starter.recommendedBoard },
+      { workspaceState: nextWorkspace, boardId: nextBoard },
       'blocks',
     );
     setView('editor');
@@ -717,6 +821,23 @@ function TinkerBlocksStudio() {
           circuitParts: circuit.parts,
           circuitWires: circuit.wires,
           circuitBbCols: nextCols,
+        },
+        'circuit_lab',
+      );
+    } else {
+      // Always start a brand-new blank 3D circuit when opening Circuit Lab fresh
+      // (previous unfinished circuit remains safely recoverable via Autosave)
+      setCircuitParts([]);
+      setCircuitWires([]);
+      setCircuitBbCols(30);
+      setActiveBuildCircuit(null);
+      setActiveBuildCircuitNonce((n) => n + 1);
+      resetGlobalHistory(
+        {
+          boardId: selectedBoard,
+          circuitParts: [],
+          circuitWires: [],
+          circuitBbCols: 30,
         },
         'circuit_lab',
       );
@@ -768,9 +889,18 @@ function TinkerBlocksStudio() {
       wires: StudentWire[];
     }): Promise<string> => {
       if (!user) throw new Error('Sign in to save to cloud');
-      return saveCloudCircuit(user, input);
+      const savedId = await saveCloudCircuit(user, input);
+      if (!isTeacher) {
+        void logStudentActivity(user.uid, {
+          kind: 'circuit_saved',
+          title: input.name.trim() || 'Untitled 3D Circuit',
+          detail: `${input.parts.length} parts · ${input.wires.length} wires`,
+          boardId: input.boardId,
+        });
+      }
+      return savedId;
     },
-    [user],
+    [user, isTeacher],
   );
 
   const handleRenameCloudCircuitAction = useCallback(
@@ -917,6 +1047,14 @@ function TinkerBlocksStudio() {
           workspaceJson: rawState,
         });
         setActiveCloudId(cloudId);
+        if (!isTeacher) {
+          void logStudentActivity(user.uid, {
+            kind: 'project_saved',
+            title: cleanName,
+            detail: `Saved Blockly sketch (${BOARD_PROFILES[selectedBoard].shortLabel})`,
+            boardId: selectedBoard,
+          });
+        }
       } catch (err) {
         setSaveStatus('unsaved');
         showAuthDbError(err, () => void handleSaveProjectFromModal(name), 'Retry Save');
@@ -951,7 +1089,7 @@ function TinkerBlocksStudio() {
     }
 
     if (user) {
-      setView('dashboard');
+      setView(isTeacher ? 'teacher' : 'dashboard');
     } else {
       isGuestSessionRef.current = false;
       setView('landing');
@@ -1211,13 +1349,34 @@ function TinkerBlocksStudio() {
 
   const boardProfile = BOARD_PROFILES[selectedBoard];
 
+  // VIEW 0: Classroom Login & Self-Registration Portal (Student Code + PIN / Teacher Google)
+  if (view === 'auth') {
+    return (
+      <ClassroomAuthPortal
+        initialRoleTab={authPortalTab}
+        onBackToLanding={() => setView('landing')}
+        onEnterGuestMode={() => handleEnterGuestMode()}
+        onStudentAuthenticated={(profile) => {
+          setIsTeacher(false);
+          setStudentProfile(profile);
+          setView('dashboard');
+        }}
+        onTeacherAuthenticated={() => {
+          setIsTeacher(true);
+          setStudentProfile(null);
+          setView('teacher');
+        }}
+      />
+    );
+  }
+
   // VIEW 1: Landing Page (when signed out)
   if (view === 'landing' && !user) {
     return (
       <>
         <LandingPage
           authBusy={authBusy}
-          onSignInWithGoogle={handleGoogleSignIn}
+          onOpenClassroomPortal={handleOpenClassroomPortal}
           onEnterGuestMode={handleEnterGuestMode}
           onOpenCircuitLab={() => handleOpenCircuitLab()}
         />
@@ -1241,12 +1400,39 @@ function TinkerBlocksStudio() {
     );
   }
 
-  // VIEW 2: My Projects & Saved Circuits Dashboard (after signing in)
+  // VIEW 1B: Teacher Classroom Console (Authorized Teachers only)
+  if (view === 'teacher' && user && isTeacher) {
+    return (
+      <>
+        <TeacherDashboard
+          user={user}
+          onSignOut={handleSignOut}
+          onOpenMyStudio={() => setView('dashboard')}
+          onOpenCircuitLab={() => handleOpenCircuitLab()}
+        />
+        <AuthErrorModal
+          isOpen={authErrorModal.open}
+          title={authErrorModal.title}
+          message={authErrorModal.message}
+          onClose={() => setAuthErrorModal({ open: false, title: '', message: '' })}
+          onRetry={authErrorModal.onRetry}
+          retryLabel={authErrorModal.retryLabel}
+        />
+      </>
+    );
+  }
+
+  // VIEW 2: Student Personal Space / My Projects & Saved Circuits Dashboard (after signing in)
   if (view === 'dashboard' && user) {
     return (
       <>
         <ProjectsDashboard
           user={user}
+          studentProfile={studentProfile}
+          isTeacher={isTeacher}
+          onOpenTeacherDashboard={() => setView('teacher')}
+          activityEvents={studentActivity}
+          completedChallengeIds={studentProfile?.completedChallengeIds ?? []}
           projects={cloudProjects}
           circuits={mergedDashboardCircuits}
           loading={cloudLoading}
@@ -1277,32 +1463,35 @@ function TinkerBlocksStudio() {
   // VIEW 2B: Standalone 3D Circuit Lab (accessible directly outside Coding Studio)
   if (view === 'circuit_lab') {
     return (
-      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#141E26] text-white">
-        <header className="h-[52px] shrink-0 bg-[#005F6B] border-b border-[#004650] px-4 sm:px-5 flex items-center justify-between gap-3 z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
+      <div className="h-[100dvh] lg:h-screen w-screen flex flex-col overflow-hidden bg-[#141E26] text-white">
+        <header className="h-[52px] shrink-0 bg-[#005F6B] border-b border-[#004650] px-2.5 sm:px-4 lg:px-5 flex items-center justify-between gap-2 lg:gap-3 z-30">
+          <div className="flex items-center gap-2 lg:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => {
                 setLocalCircuits(loadLocalCircuits());
-                setView(user ? 'dashboard' : 'landing');
+                setView(user ? (isTeacher ? 'teacher' : 'dashboard') : 'landing');
               }}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
             >
-              <Home className="w-3.5 h-3.5" />
-              <span>{user ? 'Dashboard' : 'Home'}</span>
+              {isTeacher ? <ShieldCheck className="w-3.5 h-3.5" /> : <Home className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">
+                {isTeacher ? 'Teacher Console' : user ? 'My Space' : 'Home'}
+              </span>
             </button>
 
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-[6px] bg-[#00878F] border border-white/20 flex items-center justify-center text-white shrink-0">
                 <Box className="w-4 h-4" />
               </div>
-              <span className="font-display text-sm font-bold tracking-tight text-white truncate">
-                TinkerBlocks 3D Circuit Lab
+              <span className="font-display text-xs sm:text-sm font-bold tracking-tight text-white truncate">
+                <span className="sm:hidden">3D Lab</span>
+                <span className="hidden sm:inline">TinkerBlocks 3D Circuit Lab</span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Global Undo / Redo */}
             <div className="inline-flex items-center rounded-[6px] bg-[#004E58] border border-white/15 overflow-hidden shrink-0">
               <button
@@ -1311,7 +1500,7 @@ function TinkerBlocksStudio() {
                 disabled={!canGlobalUndo}
                 title={globalUndoLabel ? `Undo: ${globalUndoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
                 aria-label={globalUndoLabel ? `Undo ${globalUndoLabel}` : 'Undo'}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Undo2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Undo</span>
@@ -1323,7 +1512,7 @@ function TinkerBlocksStudio() {
                 disabled={!canGlobalRedo}
                 title={globalRedoLabel ? `Redo: ${globalRedoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
                 aria-label={globalRedoLabel ? `Redo ${globalRedoLabel}` : 'Redo'}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00444D] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Redo2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Redo</span>
@@ -1334,17 +1523,17 @@ function TinkerBlocksStudio() {
               aria-label="Select 3D Microcontroller Board"
               value={selectedBoard}
               onChange={(e) => handleBoardSelectionChange(e.target.value as BoardId)}
-              className="px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer"
+              className="max-w-[128px] sm:max-w-[200px] px-2 sm:px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer truncate"
             >
-              <option value="uno-hc05" className="text-[#0F172A] bg-white">
-                Arduino UNO R4 WiFi
-              </option>
-              <option value="nano" className="text-[#0F172A] bg-white">
-                Arduino UNO R4 Minima
-              </option>
-              <option value="esp32-ble" className="text-[#0F172A] bg-white">
-                ESP32 DevKit
-              </option>
+              {BOARD_GROUPS.map((group) => (
+                <optgroup key={group.family} label={group.label} className="text-[#475569] bg-white">
+                  {group.boards.map((id) => (
+                    <option key={id} value={id} className="text-[#0F172A] bg-white">
+                      {BOARD_PROFILES[id].shortLabel}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
             </select>
 
             <button
@@ -1354,10 +1543,11 @@ function TinkerBlocksStudio() {
                 setStudioMode('blocks');
                 setView('editor');
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <Code2 className="w-3.5 h-3.5" />
-              <span>Open in Blocks Coder</span>
+              <span className="sm:hidden">Code</span>
+              <span className="hidden sm:inline">Open in Blocks Coder</span>
             </button>
           </div>
         </header>
@@ -1387,6 +1577,8 @@ function TinkerBlocksStudio() {
             globalCanUndo={canGlobalUndo}
             onGlobalUndo={handleGlobalUndo}
             forceBuildModeNonce={forceBuildModeNonce}
+            initialCompletedChallengeIds={studentProfile?.completedChallengeIds}
+            onChallengeCompleted={handleChallengeCompleted}
           />
         </main>
       </div>
@@ -1395,13 +1587,13 @@ function TinkerBlocksStudio() {
 
   // VIEW 3: Authentic 3-Column Hardware Engineering Studio
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
+    <div className="h-[100dvh] lg:h-screen w-screen flex flex-col overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
       {/* 1. Authentic Arduino Studio Header (#005F6B, 52px height) */}
-      <header className="h-[52px] shrink-0 bg-[#005F6B] border-b border-[#004650] px-4 sm:px-5 flex items-center justify-between gap-3 z-30">
+      <header className="h-[52px] shrink-0 bg-[#005F6B] border-b border-[#004650] px-2.5 sm:px-4 lg:px-5 flex items-center justify-between gap-2 lg:gap-3 z-30">
         {/* Left Zone: Brand + Inline Editable Project Name + File ▾ + Templates ▾ + Wiring */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           {/* Brand */}
-          <div className="flex items-center gap-2 shrink-0 pr-1">
+          <div className="flex items-center gap-2 shrink-0 pr-0.5 sm:pr-1">
             <div className="w-7 h-7 rounded-[6px] bg-[#00878F] border border-white/20 flex items-center justify-center text-white">
               <Cpu className="w-4 h-4" />
             </div>
@@ -1427,7 +1619,7 @@ function TinkerBlocksStudio() {
               }}
               maxLength={80}
               aria-label="Project name"
-              className="w-32 sm:w-40 px-2.5 py-1 rounded-[6px] bg-[#004E58] border border-white/15 hover:border-white/30 focus:border-[#38BDF8] focus:bg-[#00444D] text-xs font-semibold text-white placeholder:text-white/60 focus:outline-none transition-colors truncate"
+              className="w-24 sm:w-40 px-2 sm:px-2.5 py-1 rounded-[6px] bg-[#004E58] border border-white/15 hover:border-white/30 focus:border-[#38BDF8] focus:bg-[#00444D] text-xs font-semibold text-white placeholder:text-white/60 focus:outline-none transition-colors truncate"
             />
             {saveStatus === 'saved' && (
               <span
@@ -1450,7 +1642,7 @@ function TinkerBlocksStudio() {
                 setFileMenuOpen((o) => !o);
                 setTemplatesOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>File</span>
               <ChevronDown className="w-3.5 h-3.5 text-white/75" />
@@ -1461,15 +1653,21 @@ function TinkerBlocksStudio() {
                 <button
                   type="button"
                   onClick={() => void handleReturnHome()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
                 >
-                  <Home className="w-3.5 h-3.5 text-[#005F6B]" />
-                  <span>{user ? 'Home / My Projects' : 'Home'}</span>
+                  {isTeacher ? (
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#005F6B]" />
+                  ) : (
+                    <Home className="w-3.5 h-3.5 text-[#005F6B]" />
+                  )}
+                  <span>
+                    {isTeacher ? 'Teacher Console' : user ? 'My Personal Space' : 'Home'}
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleExplicitSave()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5 text-[#0284C7]" />
                   <span>{user ? 'Save to Cloud' : 'Save Locally'}</span>
@@ -1480,10 +1678,21 @@ function TinkerBlocksStudio() {
                     setFileMenuOpen(false);
                     setProjectModalOpen(true);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#475569]" />
                   <span>Load Project...</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    setWiringOpen(true);
+                  }}
+                  className="sm:hidden w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                >
+                  <Cable className="w-3.5 h-3.5 text-[#059669]" />
+                  <span>Wiring Guide</span>
                 </button>
 
                 <div className="my-1 border-t border-[#E2E8F0]" />
@@ -1491,7 +1700,7 @@ function TinkerBlocksStudio() {
                 <button
                   type="button"
                   onClick={() => triggerDownload('tinkerblocks_sketch.ino', cppCode)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#0284C7]" />
                   <span>Download .ino</span>
@@ -1499,7 +1708,7 @@ function TinkerBlocksStudio() {
                 <button
                   type="button"
                   onClick={() => triggerDownload('tinkerblocks_firmware.hex', compiledHex.hex)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 sm:py-2 text-left text-xs font-semibold hover:bg-[#F1F5F9] cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#F97316]" />
                   <span>Download .hex</span>
@@ -1508,34 +1717,112 @@ function TinkerBlocksStudio() {
             )}
           </div>
 
-          {/* Compact Templates ▾ Dropdown */}
+          {/* Class-Wise Templates ▾ Popover */}
           <div className="relative shrink-0" ref={templatesMenuRef}>
             <button
               type="button"
               onClick={() => {
-                setTemplatesOpen((o) => !o);
+                setTemplatesOpen((o) => {
+                  const nextOpen = !o;
+                  if (nextOpen) {
+                    const matched = inferTemplateClassFromStudentClass(studentProfile?.className);
+                    if (matched) setStudioTemplateClass(matched);
+                  }
+                  return nextOpen;
+                });
                 setFileMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+              aria-label="Starter Templates"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#FDE047]" />
-              <span>Templates</span>
+              <span className="hidden sm:inline">Templates</span>
               <ChevronDown className="w-3.5 h-3.5 text-white/75" />
             </button>
 
             {templatesOpen && (
-              <div className="absolute left-0 mt-1.5 w-68 bg-white border border-[#CBD5E1] rounded-[6px] shadow-lg py-1 z-50 text-[#0F172A]">
-                {STARTER_PROJECTS.map((starter) => (
-                  <button
-                    key={starter.id}
-                    type="button"
-                    onClick={() => loadStarterIntoEditor(starter.id)}
-                    className="w-full text-left px-3 py-2 hover:bg-[#F1F5F9] transition-colors cursor-pointer"
-                  >
-                    <div className="text-xs font-bold text-[#0F172A]">{starter.name}</div>
-                    <div className="text-[11px] text-[#64748B] mt-0.5">{starter.subtitle}</div>
-                  </button>
-                ))}
+              <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-auto top-[56px] sm:top-auto sm:mt-1.5 sm:w-[420px] max-w-[calc(100vw-24px)] bg-white border border-[#CBD5E1] rounded-[8px] shadow-xl z-50 text-[#0F172A] overflow-hidden">
+                <div className="px-3 pt-2.5 pb-2 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#005F6B]">
+                      Class-Wise Templates
+                    </span>
+                    <span className="text-[11px] text-[#64748B]">
+                      {studioTemplateClass === 'all'
+                        ? `${STARTER_PROJECTS.length} sketches`
+                        : TEMPLATE_CLASSES.find((c) => c.id === studioTemplateClass)?.themeTitle}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                    {TEMPLATE_CLASSES.map((cls) => {
+                      const active = studioTemplateClass === cls.id;
+                      const isStudentClass =
+                        inferTemplateClassFromStudentClass(studentProfile?.className) === cls.id;
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          onClick={() => setStudioTemplateClass(cls.id)}
+                          className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#005F6B] text-white'
+                              : 'bg-white border border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]'
+                          }`}
+                        >
+                          {cls.shortLabel}
+                          {isStudentClass ? ' ★' : ''}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setStudioTemplateClass('all')}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        studioTemplateClass === 'all'
+                          ? 'bg-[#0F172A] text-white'
+                          : 'bg-white border border-[#CBD5E1] text-[#475569] hover:bg-[#F1F5F9]'
+                      }`}
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-[60vh] sm:max-h-[360px] overflow-y-auto divide-y divide-[#F1F5F9]">
+                  {(studioTemplateClass === 'all'
+                    ? STARTER_PROJECTS
+                    : STARTER_PROJECTS.filter((s) => s.classId === studioTemplateClass)
+                  ).map((starter) => (
+                    <button
+                      key={starter.id}
+                      type="button"
+                      onClick={() => loadStarterIntoEditor(starter.id)}
+                      className="w-full text-left px-3 py-2.5 hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0F172A] truncate">
+                          {starter.name}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0369A1] shrink-0">
+                          {starter.classLabel}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+                        {starter.subtitle}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        {starter.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1551,7 +1838,7 @@ function TinkerBlocksStudio() {
           </button>
 
           {/* Global Undo / Redo across Blocks & 3D Circuit */}
-          <div className="inline-flex items-center rounded-[6px] bg-[#004E58] border border-white/15 overflow-hidden shrink-0">
+          <div className="hidden sm:inline-flex items-center rounded-[6px] bg-[#004E58] border border-white/15 overflow-hidden shrink-0">
             <button
               type="button"
               onClick={handleGlobalUndo}
@@ -1576,18 +1863,18 @@ function TinkerBlocksStudio() {
           </div>
         </div>
 
-        {/* Center Zone: Prominent Segmented Toggle (Blocks & Code vs. 3D Simulator) */}
+        {/* Center Zone: Prominent Segmented Toggle (Laptop/Desktop lg+ identical; moved to sub-bar on < lg) */}
         <div
           role="tablist"
           aria-label="Workspace mode"
-          className="inline-flex items-center p-0.5 rounded-[8px] bg-[#00414A] border border-white/20 shrink-0 shadow-xs"
+          className="hidden lg:inline-flex items-center p-0.5 rounded-[8px] bg-[#00414A] border border-white/20 shrink-0 shadow-xs"
         >
           <button
             type="button"
             role="tab"
             aria-selected={studioMode === 'blocks'}
             onClick={() => setStudioMode('blocks')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
               studioMode === 'blocks'
                 ? 'bg-white text-[#005F6B] shadow-xs'
                 : 'text-white/80 hover:text-white hover:bg-white/10'
@@ -1602,7 +1889,7 @@ function TinkerBlocksStudio() {
             role="tab"
             aria-selected={studioMode === 'simulator'}
             onClick={() => setStudioMode('simulator')}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
               studioMode === 'simulator'
                 ? 'bg-white text-[#005F6B] shadow-xs'
                 : 'text-white/80 hover:text-white hover:bg-white/10'
@@ -1614,13 +1901,13 @@ function TinkerBlocksStudio() {
         </div>
 
         {/* Right Zone: Simulate Quick-Jump + Board Selector + Connect + Upload */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pr-1">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pr-0.5 sm:pr-1">
           {studioMode === 'blocks' && (
             <button
               type="button"
               onClick={handleLaunchSimulator}
               title="Open 3D Simulator and run sketch"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Simulate</span>
               <Play className="w-3 h-3 fill-current" />
@@ -1641,17 +1928,17 @@ function TinkerBlocksStudio() {
               }
               handleBoardSelectionChange(nextBoard);
             }}
-            className="hidden md:block px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer whitespace-nowrap"
+            className="hidden md:block max-w-[195px] px-2.5 py-1.5 rounded-[6px] bg-[#004E58] hover:bg-[#00444D] border border-white/15 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8] cursor-pointer whitespace-nowrap truncate"
           >
-            <option value="uno-hc05" className="text-[#0F172A] bg-white">
-              Arduino UNO R4 WiFi
-            </option>
-            <option value="nano" className="text-[#0F172A] bg-white">
-              Arduino UNO R4 Minima
-            </option>
-            <option value="esp32-ble" className="text-[#0F172A] bg-white">
-              ESP32 · BLE
-            </option>
+            {BOARD_GROUPS.map((group) => (
+              <optgroup key={group.family} label={group.label} className="text-[#475569] bg-white">
+                {group.boards.map((id) => (
+                  <option key={id} value={id} className="text-[#0F172A] bg-white">
+                    {BOARD_PROFILES[id].shortLabel}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
 
           <button
@@ -1680,7 +1967,7 @@ function TinkerBlocksStudio() {
           <button
             type="button"
             onClick={() => void runUpload()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-[6px] bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Upload</span>
@@ -1688,33 +1975,61 @@ function TinkerBlocksStudio() {
         </div>
       </header>
 
-      {/* Mobile / Tablet Pane Switcher in Blocks & Code Mode (< lg) */}
-      {studioMode === 'blocks' && (
-        <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1.5 px-3 py-1.5 bg-white border-b border-[#CBD5E1]">
-          <button
-            type="button"
-            onClick={() => setMobileBlocksPane('blocks')}
-            className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
-              mobileBlocksPane === 'blocks'
-                ? 'bg-[#005F6B] border-[#005F6B] text-white'
-                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
-            }`}
-          >
-            Blocks Canvas
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileBlocksPane('inspector')}
-            className={`py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
-              mobileBlocksPane === 'inspector'
-                ? 'bg-[#005F6B] border-[#005F6B] text-white'
-                : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
-            }`}
-          >
-            C++ Code &amp; AI
-          </button>
-        </div>
-      )}
+      {/* Mobile & Tablet Unified 3-Tab Workspace Switcher (< lg) */}
+      <div
+        role="tablist"
+        aria-label="Mobile workspace view"
+        className="lg:hidden shrink-0 grid grid-cols-3 gap-1.5 px-2.5 py-1.5 bg-white border-b border-[#CBD5E1]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === 'blocks' && mobileBlocksPane === 'blocks'}
+          onClick={() => {
+            setStudioMode('blocks');
+            setMobileBlocksPane('blocks');
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-[6px] text-xs font-bold border transition-colors cursor-pointer ${
+            studioMode === 'blocks' && mobileBlocksPane === 'blocks'
+              ? 'bg-[#005F6B] border-[#005F6B] text-white shadow-xs'
+              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+          <span>Blocks</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === 'blocks' && mobileBlocksPane === 'inspector'}
+          onClick={() => {
+            setStudioMode('blocks');
+            setMobileBlocksPane('inspector');
+          }}
+          className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-[6px] text-xs font-bold border transition-colors cursor-pointer ${
+            studioMode === 'blocks' && mobileBlocksPane === 'inspector'
+              ? 'bg-[#005F6B] border-[#005F6B] text-white shadow-xs'
+              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
+          }`}
+        >
+          <Code2 className="w-3.5 h-3.5 shrink-0" />
+          <span>C++ &amp; AI</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === 'simulator'}
+          onClick={() => setStudioMode('simulator')}
+          className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-[6px] text-xs font-bold border transition-colors cursor-pointer ${
+            studioMode === 'simulator'
+              ? 'bg-[#005F6B] border-[#005F6B] text-white shadow-xs'
+              : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]'
+          }`}
+        >
+          <Box className="w-3.5 h-3.5 shrink-0" />
+          <span>3D Sim</span>
+        </button>
+      </div>
 
       {/* 2. Dedicated Full-Size Workspace Modes */}
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
@@ -1835,6 +2150,8 @@ function TinkerBlocksStudio() {
               globalCanUndo={canGlobalUndo}
               onGlobalUndo={handleGlobalUndo}
               forceBuildModeNonce={forceBuildModeNonce}
+              initialCompletedChallengeIds={studentProfile?.completedChallengeIds}
+              onChallengeCompleted={handleChallengeCompleted}
             />
           </section>
         )}
@@ -1852,7 +2169,10 @@ function TinkerBlocksStudio() {
         isOpen={projectModalOpen}
         onClose={() => setProjectModalOpen(false)}
         user={user}
-        onSignIn={handleGoogleSignIn}
+        onSignIn={async () => {
+          setProjectModalOpen(false);
+          handleOpenClassroomPortal('student');
+        }}
         currentBoardId={selectedBoard}
         cloudProjects={cloudProjects}
         localProjects={localProjects}

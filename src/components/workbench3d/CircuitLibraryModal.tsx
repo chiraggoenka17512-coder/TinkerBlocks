@@ -6,6 +6,7 @@ import {
   Download,
   FolderOpen,
   HardDrive,
+  History,
   Pencil,
   Save,
   Trash2,
@@ -16,6 +17,7 @@ import { BOARD_PROFILES, type BoardId } from '../../arduino/types';
 import {
   exportCircuitToJsonFile,
   parseImportedCircuitJson,
+  type ActiveCircuitDraft,
 } from '../../utils/circuitStorage';
 import type {
   SavedCircuit,
@@ -46,6 +48,9 @@ export interface CircuitLibraryModalProps {
     parts: StudentPart[];
     wires: StudentWire[];
   }) => void;
+  autosaveDraft?: ActiveCircuitDraft | null;
+  onLoadAutosave?: () => void;
+  onClearAutosave?: () => void;
 }
 
 export function CircuitLibraryModal({
@@ -65,6 +70,9 @@ export function CircuitLibraryModal({
   onRenameCircuit,
   onDeleteCircuit,
   onImportCircuit,
+  autosaveDraft = null,
+  onLoadAutosave,
+  onClearAutosave,
 }: CircuitLibraryModalProps) {
   const [nameDraft, setNameDraft] = useState(currentCircuitName || 'My 3D Circuit');
   const [saving, setSaving] = useState(false);
@@ -251,10 +259,56 @@ export function CircuitLibraryModal({
         </div>
 
         {/* Saved Circuits List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+          {autosaveDraft &&
+            (autosaveDraft.parts.length > 0 || autosaveDraft.wires.length > 0) &&
+            onLoadAutosave && (
+              <div className="p-3 rounded-lg border border-[#005F6B] bg-[#0B2229] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#005F6B] text-[10px] font-bold text-white uppercase tracking-wide shrink-0">
+                      <History className="w-2.5 h-2.5" />
+                      Last Autosave
+                    </span>
+                    <span className="text-xs font-bold text-white truncate">
+                      {autosaveDraft.name || 'Untitled Circuit'}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] font-mono text-[#94A3B8] mt-1 tabular-nums">
+                    {autosaveDraft.parts.length} parts · {autosaveDraft.wires.length} wires
+                    {autosaveDraft.updatedAt
+                      ? ` · ${new Date(autosaveDraft.updatedAt).toLocaleString()}`
+                      : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onLoadAutosave();
+                      onClose();
+                    }}
+                    className="px-3 py-1.5 rounded-md bg-[#005F6B] hover:bg-[#007786] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Open Autosave
+                  </button>
+                  {onClearAutosave && (
+                    <button
+                      type="button"
+                      onClick={onClearAutosave}
+                      title="Discard autosave"
+                      className="px-2.5 py-1.5 rounded-md bg-[#16202E] hover:bg-[#3B151C] text-[#94A3B8] hover:text-[#F87171] text-[11px] font-semibold cursor-pointer"
+                    >
+                      Discard
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
           <div className="flex items-center justify-between text-[11px] font-semibold text-[#94A3B8] pb-1">
             <span>Saved Circuits ({allCircuits.length})</span>
-            <span>Click Open to load onto the 3D breadboard</span>
+            <span>Click Open to load onto the 3D workbench</span>
           </div>
 
           {allCircuits.length === 0 ? (

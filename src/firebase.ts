@@ -374,6 +374,9 @@ export function subscribeCloudProjects(
           updatedRaw instanceof Timestamp ? updatedRaw.toMillis() : Date.now();
         const createdMs =
           createdRaw instanceof Timestamp ? createdRaw.toMillis() : updatedMs;
+        const reviewedRaw = data.reviewedAt;
+        const reviewedMs =
+          reviewedRaw instanceof Timestamp ? reviewedRaw.toMillis() : undefined;
         return {
           id: String(data.id ?? docSnap.id),
           name: String(data.name ?? 'Untitled Sketch'),
@@ -383,6 +386,10 @@ export function subscribeCloudProjects(
           createdAt: createdMs,
           updatedAt: updatedMs,
           source: 'cloud',
+          teacherGrade: typeof data.teacherGrade === 'string' ? data.teacherGrade : undefined,
+          teacherRemark: typeof data.teacherRemark === 'string' ? data.teacherRemark : undefined,
+          reviewedBy: typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
+          reviewedAt: reviewedMs,
         };
       });
       items.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -507,6 +514,9 @@ export function subscribeCloudCircuits(
           updatedRaw instanceof Timestamp ? updatedRaw.toMillis() : Date.now();
         const createdMs =
           createdRaw instanceof Timestamp ? createdRaw.toMillis() : updatedMs;
+        const reviewedRaw = data.reviewedAt;
+        const reviewedMs =
+          reviewedRaw instanceof Timestamp ? reviewedRaw.toMillis() : undefined;
         return {
           id: String(data.id ?? docSnap.id),
           name: String(data.name ?? 'Untitled Circuit'),
@@ -520,6 +530,10 @@ export function subscribeCloudCircuits(
           createdAt: createdMs,
           updatedAt: updatedMs,
           source: 'cloud',
+          teacherGrade: typeof data.teacherGrade === 'string' ? data.teacherGrade : undefined,
+          teacherRemark: typeof data.teacherRemark === 'string' ? data.teacherRemark : undefined,
+          reviewedBy: typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
+          reviewedAt: reviewedMs,
         };
       });
       items.sort((a, b) => b.updatedAt - a.updatedAt);

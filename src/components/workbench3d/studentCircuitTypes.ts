@@ -1,30 +1,99 @@
 import type { AnalogPinName, BoardId } from '../../arduino/types';
 import type { BreadboardRow } from './socketRegistry';
 
-export type WorkbenchMode = 'autowire' | 'build';
+export type WorkbenchMode = 'autowire' | 'build' | 'robotics';
 export type BuildTool = 'select' | 'wire' | 'delete';
 export type BuildSubMode = 'challenges' | 'sandbox';
+export type ComponentMountType = 'breadboard' | 'freestanding' | 'hybrid';
+
+export type ChassisSocketId =
+  | 'mount_arduino_top'
+  | 'mount_motor_left'
+  | 'mount_motor_right'
+  | 'mount_battery'
+  | 'mount_driver'
+  | 'mount_front_ultrasonic';
 
 export type StudentPartKind =
-  | 'led'
+  // Boards & Prototyping
+  | 'arduino'
+  | 'breadboard'
+  // Power & Instruments
+  | 'battery9v'
+  | 'battery_aa'
+  | 'lipo_battery'
+  | 'psu'
+  | 'multimeter'
+  // Passive & Semiconductors
   | 'resistor'
+  | 'capacitor'
+  | 'ceramic_cap'
+  | 'inductor'
+  | 'diode'
+  | 'transistor'
+  | 'mosfet'
+  | 'vreg7805'
+  | 'ic555'
+  | 'relay5v'
+  // Switches & Inputs / Sensors
   | 'button'
+  | 'slideswitch'
+  | 'toggleswitch'
   | 'pot'
-  | 'buzzer'
-  | 'rgb'
-  | 'servo'
-  | 'ultrasonic'
-  | 'lcd1602'
-  | 'oled'
+  | 'joystick'
   | 'ldr'
   | 'dht11'
+  | 'dht22'
+  | 'ultrasonic'
+  | 'gas_mq2'
+  | 'flame_sensor'
+  | 'pir_motion'
+  | 'gyro_mpu6050'
+  | 'soil_moisture'
+  | 'sound_sensor'
+  | 'ir_obstacle'
+  // Outputs, Displays & Motion
+  | 'led'
+  | 'rgb'
+  | 'led_bargraph'
+  | 'bulb'
+  | 'buzzer'
+  | 'lcd1602'
+  | 'oled'
   | 'sevenseg'
-  | 'slideswitch'
-  | 'dcmotor';
+  | 'servo'
+  | 'stepper'
+  | 'dcmotor'
+  | 'l298n';
 
 export type LedColorName = 'red' | 'yellow' | 'green' | 'blue' | 'white' | 'orange';
 
 export type ResistorOhmValue = 100 | 220 | 330 | 1000 | 4700 | 10000;
+
+export type PsuVoltageValue = 3.3 | 5 | 9 | 12;
+
+export type MultimeterMode = 'DCV' | 'DCA' | 'OHM' | 'CONT' | 'OFF';
+
+export const MULTIMETER_MODE_ORDER: MultimeterMode[] = ['DCV', 'DCA', 'OHM', 'CONT', 'OFF'];
+
+export const MULTIMETER_MODE_OPTIONS: Array<{
+  value: MultimeterMode;
+  shortLabel: string;
+  label: string;
+}> = [
+  { value: 'DCV', shortLabel: 'V⎓', label: 'DC Volts' },
+  { value: 'DCA', shortLabel: 'mA', label: 'DC Amps' },
+  { value: 'OHM', shortLabel: 'Ω', label: 'Ohms' },
+  { value: 'CONT', shortLabel: '🔊', label: 'Continuity' },
+  { value: 'OFF', shortLabel: 'OFF', label: 'Off' },
+];
+
+export const PSU_VOLTAGE_OPTIONS: Array<{ value: PsuVoltageValue; label: string }> = [
+  { value: 3.3, label: '3.3V' },
+  { value: 5, label: '5V' },
+  { value: 9, label: '9V' },
+  { value: 12, label: '12V' },
+];
 
 export const RESISTOR_OHM_OPTIONS: Array<{ value: ResistorOhmValue; label: string }> = [
   { value: 100, label: '100 Ω' },
@@ -49,7 +118,12 @@ export interface StudentPart {
   kind: StudentPartKind;
   colorName?: LedColorName;
   resistorOhms?: ResistorOhmValue;
-  placementMode: 'breadboard' | 'bench';
+  psuVoltage?: PsuVoltageValue;
+  multimeterMode?: MultimeterMode;
+  capacitorUf?: number;
+  mountType?: ComponentMountType;
+  placementMode: 'breadboard' | 'bench' | 'chassis';
+  chassisSocketId?: ChassisSocketId;
   bbCol?: number;
   bbRow?: BreadboardRow;
   bbHalf?: 'top' | 'bottom' | 'center';
@@ -79,6 +153,10 @@ export interface SavedCircuit {
   createdAt: number;
   updatedAt: number;
   source: 'cloud' | 'local';
+  teacherGrade?: string;
+  teacherRemark?: string;
+  reviewedBy?: string;
+  reviewedAt?: number;
 }
 
 export interface WireColorSwatch {
@@ -87,7 +165,7 @@ export interface WireColorSwatch {
 }
 
 export const WIRE_COLOR_SWATCHES: WireColorSwatch[] = [
-  { name: 'Red (5V)', hex: '#DC2626' },
+  { name: 'Red (+V)', hex: '#DC2626' },
   { name: 'Black (GND)', hex: '#1E293B' },
   { name: 'Amber', hex: '#F59E0B' },
   { name: 'Green', hex: '#16A34A' },
@@ -107,6 +185,90 @@ export interface CircuitDiagnostic {
 
 export type StudentPartBinding =
   | {
+      kind: 'arduino';
+      powered: boolean;
+    }
+  | {
+      kind: 'breadboard';
+      hasPowerRail: boolean;
+      hasGndRail: boolean;
+      cols?: number;
+    }
+  | {
+      kind: 'battery9v';
+      voltage: number;
+      shorted: boolean;
+      supplying: boolean;
+      connected?: boolean;
+    }
+  | {
+      kind: 'battery_aa';
+      voltage: number;
+      shorted: boolean;
+      supplying: boolean;
+      connected?: boolean;
+    }
+  | {
+      kind: 'lipo_battery';
+      voltage: number;
+      shorted: boolean;
+      supplying: boolean;
+      connected?: boolean;
+    }
+  | {
+      kind: 'psu';
+      voltage: number;
+      shorted: boolean;
+      supplying: boolean;
+      connected?: boolean;
+    }
+  | {
+      kind: 'multimeter';
+      voltage: number;
+      currentMa: number;
+      resistanceOhms: number | null;
+      continuity: boolean;
+      connected: boolean;
+      mode: MultimeterMode;
+    }
+  | {
+      kind: 'capacitor';
+      charged: boolean;
+      reversed: boolean;
+      capacitanceUf: number;
+      voltage: number;
+    }
+  | {
+      kind: 'diode';
+      conducting: boolean;
+      reversed: boolean;
+    }
+  | {
+      kind: 'transistor';
+      conducting: boolean;
+      baseDriven: boolean;
+      emitterGrounded?: boolean;
+    }
+  | {
+      kind: 'ic555';
+      powered: boolean;
+      grounded: boolean;
+      outputHigh: boolean;
+      oscillating?: boolean;
+    }
+  | {
+      kind: 'bulb';
+      energized: boolean;
+      brightness: number;
+      voltage: number;
+    }
+  | {
+      kind: 'toggleswitch';
+      closed: boolean;
+      isOn?: boolean;
+      connected?: boolean;
+    }
+  | {
       kind: 'led';
       signalPin: number | '5V' | null;
       grounded: boolean;
@@ -115,6 +277,7 @@ export type StudentPartBinding =
       reversed: boolean;
       energized: boolean;
       brightness: number;
+      sourceLabel?: string;
     }
   | {
       kind: 'resistor';
@@ -157,7 +320,7 @@ export type StudentPartBinding =
     }
   | {
       kind: 'buzzer';
-      signalPin: number | null;
+      signalPin: number | '5V' | null;
       grounded: boolean;
       reversed: boolean;
       active: boolean;
@@ -218,9 +381,146 @@ export type StudentPartBinding =
       dirPin: number | null;
       grounded: boolean;
       speed: number;
+      rpm?: number;
+      torque?: number;
       direction: 'FORWARD' | 'BACKWARD';
       active: boolean;
+    }
+  | {
+      kind: 'l298n';
+      powered12v: boolean;
+      powered5v: boolean;
+      grounded: boolean;
+      reversed: boolean;
+      enaPwm: number;
+      in1: boolean;
+      in2: boolean;
+      enbPwm: number;
+      in3: boolean;
+      in4: boolean;
+      motorALeftRpm: number;
+      motorBRightRpm: number;
+      motorALeftTorque: number;
+      motorBRightTorque: number;
+      active: boolean;
+    }
+  | {
+      kind: 'gas_mq2' | 'flame_sensor' | 'pir_motion' | 'soil_moisture' | 'sound_sensor' | 'ir_obstacle';
+      powered: boolean;
+      grounded: boolean;
+      signalPin: number | null;
+      analogPin: AnalogPinName | null;
+      triggered: boolean;
+      valid: boolean;
+    }
+  | {
+      kind: 'gyro_mpu6050';
+      powered: boolean;
+      grounded: boolean;
+      sdaConnected: boolean;
+      sclConnected: boolean;
+      active: boolean;
+    }
+  | {
+      kind: 'dht22';
+      dataPin: number | null;
+      powered: boolean;
+      grounded: boolean;
+      valid: boolean;
+    }
+  | {
+      kind: 'relay5v';
+      powered: boolean;
+      grounded: boolean;
+      signalPin: number | '5V' | null;
+      energized: boolean;
+    }
+  | {
+      kind: 'inductor';
+      connected: boolean;
+      inductanceUh: number;
+    }
+  | {
+      kind: 'ceramic_cap';
+      connected: boolean;
+      capacitanceNf: number;
+    }
+  | {
+      kind: 'mosfet';
+      gateDriven: boolean;
+      conducting: boolean;
+    }
+  | {
+      kind: 'vreg7805';
+      inputPowered: boolean;
+      grounded: boolean;
+      regulating: boolean;
+      outputVolts: number;
+    }
+  | {
+      kind: 'stepper';
+      powered: boolean;
+      activePins: number;
+      active: boolean;
+    }
+  | {
+      kind: 'joystick';
+      powered: boolean;
+      grounded: boolean;
+      vrxPin: AnalogPinName | null;
+      vryPin: AnalogPinName | null;
+      swPin: number | null;
+      valid: boolean;
+    }
+  | {
+      kind: 'led_bargraph';
+      signalPin: number | '5V' | null;
+      grounded: boolean;
+      litSegments: number;
+      active: boolean;
     };
+
+export type WireSignalKind = 'power' | 'ground' | 'pwm' | 'signal' | 'idle';
+
+export interface WireFlowTelemetry {
+  wireId: string;
+  currentAmps: number;
+  direction: 1 | -1 | 0; // +1 = fromSocket -> toSocket, -1 = reversed, 0 = idle
+  signalKind: WireSignalKind;
+  voltage: number;
+}
+
+export type CircuitFaultKind = 'short_circuit' | 'led_overcurrent' | 'reverse_polarity';
+
+export interface CircuitFixPreview {
+  summary: string;
+  steps: string[];
+  actionKind: 'insert_resistor' | 'flip_polarity' | 'remove_short_wire';
+  targetPartId?: string;
+  targetWireIds?: string[];
+  recommendedOhms?: ResistorOhmValue;
+}
+
+export interface CircuitFault {
+  id: string;
+  partId?: string;
+  faultKind: CircuitFaultKind;
+  severity: 'error' | 'warning';
+  title: string;
+  plainExplanation: string;
+  worldAnchor?: { x: number; y: number; z: number };
+  branchSocketIds: string[];
+  measuredMa?: number;
+  fixPreview: CircuitFixPreview;
+}
+
+export interface MnaSolveTelemetry {
+  nodeVoltages: Record<string, number>;
+  branchCurrents: Record<string, number>;
+  wireFlows: Record<string, WireFlowTelemetry>;
+  faults: CircuitFault[];
+  pausedBranchPartIds: string[];
+}
 
 export interface ElectricalNetSolveResult {
   socketToNet: Map<string, string>;
@@ -239,4 +539,5 @@ export interface ElectricalNetSolveResult {
   buzzerActiveAny: boolean;
   energizedWireIds: Set<string>;
   diagnostics: CircuitDiagnostic[];
+  mna?: MnaSolveTelemetry;
 }

@@ -7,6 +7,7 @@ import {
   type DisplaySimState,
   type PinSimulationState,
 } from '../../arduino/types';
+import { soundEffects } from '../../utils/soundEffects';
 import type { CircuitAssemblyPlan } from './autoAssembler';
 import { createBoardModel3D, type BoardModelHandle } from './boardModels3D';
 import { createBreadboardModel3D, type BreadboardModelHandle } from './breadboardModel3D';
@@ -16,11 +17,35 @@ import {
   type CircuitContinuityReport,
 } from './circuitContinuity';
 import {
-  createDcFan3D,
+  getCompatibleChassisSockets,
+  isPartCompatibleWithContext,
+} from './componentBlueprints';
+import {
+  createBattery9V3D,
+  createBatteryAA3D,
+  createCapacitor3D,
+  createDcPowerSupply3D,
+  createDiode3D,
+  createIc5553D,
+  createLightBulb3D,
+  createMultimeter3D,
+  createToggleSwitch3D,
+  createTransistorNpn3D,
+  type Battery9V3DHandle,
+  type BatteryAA3DHandle,
+  type Capacitor3DHandle,
+  type DcPowerSupply3DHandle,
+  type Diode3DHandle,
+  type Ic5553DHandle,
+  type LightBulb3DHandle,
+  type Multimeter3DHandle,
+  type ToggleSwitch3DHandle,
+  type TransistorNpn3DHandle,
+} from './electronicsParts3D';
+import {
   createDht113D,
   createLcd16023D,
   createLdr3D,
-  createOled128x643D,
   createSevenSeg3D,
   createSlideSwitch3D,
   type DcFan3DHandle,
@@ -37,6 +62,7 @@ import {
   type HoverStatePayload,
   type InteractionManagerHandle,
 } from './interactionManager3D';
+import { MagicSmokeOverlay, type ProjectedFaultBadge } from './MagicSmokeOverlay';
 import {
   routeCircuitWiresWithAvoidance,
   type ComponentObstacle,
@@ -46,11 +72,8 @@ import {
   createAxialResistor3D,
   createBuzzer3D,
   createLed3D,
-  createPotentiometer3D,
   createPushbutton3D,
   createRgbLed3D,
-  createServo3D,
-  createUltrasonic3D,
   formatResistorLabel,
   type Part3DHandle,
 } from './parts3D';
@@ -59,10 +82,18 @@ import {
   type CustomPartDragPayload,
   type CustomPlacedPart,
 } from './PartsTray';
-import { ScopeHud } from './ScopeHud';
 import {
+  createRoboticsArena3D,
+  type RoboticsArenaHandle,
+} from './roboticsArenaPhysics';
+import { ALL_CHASSIS_SOCKET_IDS, CHASSIS_SOCKET_SPECS } from './roboticsChassis3D';
+import { ScopeHud } from './ScopeHud';
+import { MagicSmokeSystem3D, XRayFlowSystem3D } from './simulationEffects3D';
+import {
+  BB_LOCAL_Z,
   BB_POS,
   BB_TOP_Y,
+  BB_W,
   bbColLocalX,
   bbHoleId,
   checkPartFootprintCollision,
@@ -72,6 +103,8 @@ import {
   getMinRequiredBbCols,
   getSocketCoord,
   isBenchMountKind,
+  isHybridBreadboardOrBenchKind,
+  registerOffboardSocket,
   setActiveBoardId,
   setBreadboardColumns,
   snapPartToBreadboardGrid,
@@ -79,14 +112,47 @@ import {
   type BreadboardRail,
   type BreadboardRow,
 } from './socketRegistry';
+import { COMPONENT_DEFINITIONS } from './componentBlueprints';
+import {
+  createCeramicCap3D,
+  createDht223D,
+  createFlameSensor3D,
+  createGasMq23D,
+  createGyroMpu60503D,
+  createInductor3D,
+  createIrObstacle3D,
+  createJoystick3D,
+  createLedBarGraph3D,
+  createMosfet3D,
+  createPirMotion3D,
+  createRelay5v3D,
+  createSoilMoisture3D,
+  createSoundSensor3D,
+  createStepperMotor3D,
+  createVreg78053D,
+} from './expandedParts3D';
 import type {
   BuildSubMode,
   BuildTool,
+  ChassisSocketId,
+  CircuitFault,
   ElectricalNetSolveResult,
   StudentPart,
   StudentWire,
+  WireFlowTelemetry,
   WorkbenchMode,
 } from './studentCircuitTypes';
+import {
+  createBoGearedMotor3D,
+  createL298N3D,
+  createLipoBatteryPack3D,
+  createUpgradedOled3D,
+  createUpgradedPotentiometer3D,
+  createUpgradedServo3D,
+  createUpgradedUltrasonic3D,
+  type L298N3DHandle,
+  type LipoBattery3DHandle,
+} from './upgradedParts3D';
 import { buildManhattanWireMesh, type WireMeshHandle } from './wireMeshes3D';
 import { createWorkbenchScene, type WorkbenchSceneHandle } from './workbenchScene';
 
@@ -98,7 +164,44 @@ export type AnyPart3DHandle =
   | Dht113DHandle
   | SevenSeg3DHandle
   | SlideSwitch3DHandle
-  | DcFan3DHandle;
+  | DcFan3DHandle
+  | Battery9V3DHandle
+  | BatteryAA3DHandle
+  | LipoBattery3DHandle
+  | L298N3DHandle
+  | DcPowerSupply3DHandle
+  | LightBulb3DHandle
+  | ToggleSwitch3DHandle
+  | Multimeter3DHandle
+  | Capacitor3DHandle
+  | Diode3DHandle
+  | TransistorNpn3DHandle
+  | Ic5553DHandle
+  | ExpandedPart3DHandle;
+
+export interface ExpandedPart3DHandle {
+  kind: 'expanded_part';
+  group: THREE.Group;
+  setSensorState?: (powered: boolean, triggered: boolean, level01?: number) => void;
+  setGyroState?: (powered: boolean, tiltXDeg: number, tiltYDeg: number) => void;
+  setStepperAngle?: (radians: number, active: boolean) => void;
+  setJoystickTilt?: (xNorm: number, yNorm: number, pressed: boolean) => void;
+  setBarLevel?: (litCount0to10: number) => void;
+  dispose: () => void;
+}
+
+export interface ExtraSensorSimValues {
+  gasPpm: number;
+  flameDetected: boolean;
+  pirMotion: boolean;
+  gyroTiltX: number;
+  gyroTiltY: number;
+  soilMoisturePct: number;
+  soundLevelPct: number;
+  irObstacle: boolean;
+  joystickX: number;
+  joystickY: number;
+}
 
 export interface LiveSimulationSnapshot {
   isRunning: boolean;
@@ -114,6 +217,7 @@ export interface LiveSimulationSnapshot {
   ambientLightPct: number;
   dhtTempC: number;
   dhtHumidityPct: number;
+  extraSensors?: ExtraSensorSimValues;
   displaySimState: DisplaySimState;
   txFlash: boolean;
   buzzerActive: boolean;
@@ -171,6 +275,7 @@ export interface Workbench3DCanvasProps {
   onDhtHumidityChange: (humPct: number) => void;
   slideSwitchStates: Record<string, boolean>;
   onToggleSlideSwitch: (idOrPin: string) => void;
+  onCycleMultimeterMode?: (id: string) => void;
   customParts: CustomPlacedPart[];
   customLedLit: Record<string, boolean>;
   customPressedButtons: Record<string, boolean>;
@@ -183,6 +288,9 @@ export interface Workbench3DCanvasProps {
   disconnectedWireIds: Set<string>;
   savedCircuitName?: string;
   hasUnsavedChanges?: boolean;
+  autosaveAvailable?: boolean;
+  autosaveName?: string;
+  onLoadAutosave?: () => void;
   manualPinStates?: Record<number, { mode: 'digital' | 'pwm'; value: number }>;
   onManualPinChange?: (pin: number, next: { mode: 'digital' | 'pwm'; value: number }) => void;
   onSaveCircuit?: () => void;
@@ -205,6 +313,36 @@ export interface Workbench3DCanvasProps {
   onButtonChange: (pin: number, pressed: boolean) => void;
   onPotChange: (analogPin: AnalogPinName, value: number) => void;
   onUltrasonicDistanceChange: (cm: number) => void;
+  xrayMode?: boolean;
+  onToggleXRayMode?: () => void;
+  showPinLabels?: boolean;
+  onTogglePinLabels?: () => void;
+  onApplyAutoFix?: (fault: CircuitFault) => void;
+  roboticsDriveMode?: boolean;
+  onToggleRoboticsDriveMode?: () => void;
+  sonarConeVisible?: boolean;
+  onToggleSonarCone?: () => void;
+  onSpawnUnwiredRoverKit?: () => void;
+  onSpawnStarterRover?: () => void;
+  onLoadRobotPreset?: (boardId: BoardId, prewired: boolean) => void;
+  onResetRover?: () => void;
+  resetRoverNonce?: number;
+  extraSensors?: ExtraSensorSimValues;
+  onExtraSensorsChange?: (patch: Partial<ExtraSensorSimValues>) => void;
+  roboticsTelemetry?: {
+    leftRpm: number;
+    rightRpm: number;
+    sonarCm: number;
+    echoUs: number;
+    obstacleDetected: boolean;
+  };
+  onRoboticsTelemetryUpdate?: (t: {
+    leftRpm: number;
+    rightRpm: number;
+    sonarCm: number;
+    echoUs: number;
+    obstacleDetected: boolean;
+  }) => void;
 }
 
 interface CustomPartRuntime {
@@ -216,6 +354,7 @@ interface CustomPartRuntime {
 const _dragNdc = new THREE.Vector2();
 const _dragRaycaster = new THREE.Raycaster();
 const _bbPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BB_TOP_Y);
+const _deskPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const _planeHit = new THREE.Vector3();
 
 function raycastBreadboardSurface(
@@ -224,12 +363,16 @@ function raycastBreadboardSurface(
   domElement: HTMLElement,
   camera: THREE.PerspectiveCamera,
   rayTargets: THREE.Object3D[] | undefined,
+  preferDeskPlane = false,
 ): THREE.Vector3 | null {
   const rect = domElement.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
   _dragNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   _dragNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   _dragRaycaster.setFromCamera(_dragNdc, camera);
+  if (preferDeskPlane) {
+    return _dragRaycaster.ray.intersectPlane(_deskPlane, _planeHit) ? _planeHit.clone() : null;
+  }
   if (rayTargets && rayTargets.length > 0) {
     const hits = _dragRaycaster.intersectObjects(rayTargets, false);
     if (hits.length > 0) {
@@ -242,6 +385,103 @@ function raycastBreadboardSurface(
 function buildStudentPartObstacles(parts: CustomPlacedPart[]): ComponentObstacle[] {
   const obs: ComponentObstacle[] = [];
   for (const p of parts) {
+    if (p.kind === 'arduino' || p.kind === 'breadboard') continue;
+    if (p.kind === 'battery9v') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.1,
+        maxX: p.worldPos.x + 1.1,
+        minZ: p.worldPos.z - 1.45,
+        maxZ: p.worldPos.z + 1.45,
+        topY: 1.5,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'lipo_battery') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.55,
+        maxX: p.worldPos.x + 1.55,
+        minZ: p.worldPos.z - 1.15,
+        maxZ: p.worldPos.z + 1.15,
+        topY: 1.05,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'l298n') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.85,
+        maxX: p.worldPos.x + 1.85,
+        minZ: p.worldPos.z - 1.85,
+        maxZ: p.worldPos.z + 1.85,
+        topY: 2.1,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'battery_aa') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.35,
+        maxX: p.worldPos.x + 1.35,
+        minZ: p.worldPos.z - 1.55,
+        maxZ: p.worldPos.z + 1.55,
+        topY: 1.2,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'psu') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 2.2,
+        maxX: p.worldPos.x + 2.2,
+        minZ: p.worldPos.z - 1.55,
+        maxZ: p.worldPos.z + 1.55,
+        topY: 2.35,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'multimeter') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.5,
+        maxX: p.worldPos.x + 1.5,
+        minZ: p.worldPos.z - 2.15,
+        maxZ: p.worldPos.z + 2.15,
+        topY: 1.35,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'bulb') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.15,
+        maxX: p.worldPos.x + 1.15,
+        minZ: p.worldPos.z - 1.15,
+        maxZ: p.worldPos.z + 1.15,
+        topY: 2.6,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
+    if (p.kind === 'toggleswitch') {
+      obs.push({
+        id: `ob-${p.id}`,
+        minX: p.worldPos.x - 1.05,
+        maxX: p.worldPos.x + 1.05,
+        minZ: p.worldPos.z - 0.9,
+        maxZ: p.worldPos.z + 0.9,
+        topY: 1.7,
+        preferDetourXZ: true,
+      });
+      continue;
+    }
     if (p.kind === 'servo') {
       obs.push({
         id: `ob-${p.id}`,
@@ -412,6 +652,7 @@ export function Workbench3DCanvas({
   onDhtHumidityChange,
   slideSwitchStates,
   onToggleSlideSwitch,
+  onCycleMultimeterMode,
   customParts,
   customLedLit,
   customPressedButtons,
@@ -424,6 +665,9 @@ export function Workbench3DCanvas({
   disconnectedWireIds,
   savedCircuitName,
   hasUnsavedChanges,
+  autosaveAvailable = false,
+  autosaveName,
+  onLoadAutosave,
   manualPinStates,
   onManualPinChange,
   onSaveCircuit,
@@ -446,11 +690,31 @@ export function Workbench3DCanvas({
   onButtonChange,
   onPotChange,
   onUltrasonicDistanceChange,
+  xrayMode = false,
+  onToggleXRayMode,
+  showPinLabels = true,
+  onTogglePinLabels,
+  onApplyAutoFix,
+  roboticsDriveMode = false,
+  onToggleRoboticsDriveMode,
+  sonarConeVisible = true,
+  onToggleSonarCone,
+  onSpawnUnwiredRoverKit,
+  onSpawnStarterRover,
+  onLoadRobotPreset,
+  onResetRover,
+  resetRoverNonce = 0,
+  extraSensors,
+  onExtraSensorsChange,
+  roboticsTelemetry,
+  onRoboticsTelemetryUpdate,
 }: Workbench3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
   const [hoveredWireId, setHoveredWireId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<{ label: string; blocked: boolean } | null>(null);
+  const [faultBadges, setFaultBadges] = useState<ProjectedFaultBadge[]>([]);
+  const [roboticsReadyNonce, setRoboticsReadyNonce] = useState(0);
   const [hoverTarget, setHoverTarget] = useState<{
     wireId: string | null;
     studentWireId: string | null;
@@ -477,6 +741,10 @@ export function Workbench3DCanvas({
   const circuitRootRef = useRef<THREE.Group | null>(null);
   const customRootRef = useRef<THREE.Group | null>(null);
   const studentWiresRootRef = useRef<THREE.Group | null>(null);
+  const magicSmokeRef = useRef<MagicSmokeSystem3D | null>(null);
+  const xrayFlowRef = useRef<XRayFlowSystem3D | null>(null);
+  const roboticsArenaRef = useRef<RoboticsArenaHandle | null>(null);
+  const roboticsInitStartedRef = useRef(false);
 
   const wirePreviewRef = useRef<{
     line: THREE.Line;
@@ -487,6 +755,9 @@ export function Workbench3DCanvas({
     selectedRing: THREE.Mesh;
     targetRings: THREE.Mesh[];
     hazardRings: THREE.Mesh[];
+    stripHighlight: THREE.Mesh;
+    stripHighlightMat: THREE.MeshBasicMaterial;
+    wiringZoneHalos: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }>;
   } | null>(null);
 
   const dragGhostRef = useRef<{
@@ -514,9 +785,25 @@ export function Workbench3DCanvas({
   const mainTargetsRef = useRef<THREE.Object3D[]>([]);
   const customTargetsRef = useRef<THREE.Object3D[]>([]);
   const studentWireTargetsRef = useRef<THREE.Object3D[]>([]);
+  const roboticsTargetsRef = useRef<THREE.Object3D[]>([]);
+  const roboticsPinGroupRef = useRef<THREE.Group | null>(null);
+  const roboticsPinDisposablesRef = useRef<{ dispose: () => void }[]>([]);
+  const roboticsPinPosMapRef = useRef<Map<string, THREE.Vector3>>(new Map());
 
   const workbenchModeRef = useRef(workbenchMode);
   workbenchModeRef.current = workbenchMode;
+  const boardIdRef = useRef(boardId);
+  boardIdRef.current = boardId;
+  const showPinLabelsRef = useRef(showPinLabels);
+  showPinLabelsRef.current = showPinLabels;
+  const xrayModeRef = useRef(xrayMode);
+  xrayModeRef.current = xrayMode;
+  const roboticsDriveModeRef = useRef(roboticsDriveMode);
+  roboticsDriveModeRef.current = roboticsDriveMode;
+  const sonarConeVisibleRef = useRef(sonarConeVisible);
+  sonarConeVisibleRef.current = sonarConeVisible;
+  const onRoboticsTelemetryUpdateRef = useRef(onRoboticsTelemetryUpdate);
+  onRoboticsTelemetryUpdateRef.current = onRoboticsTelemetryUpdate;
   const buildToolRef = useRef(buildTool);
   buildToolRef.current = buildTool;
   const wireColorRef = useRef(wireColor);
@@ -555,6 +842,7 @@ export function Workbench3DCanvas({
     hoveredCustomLedId: null,
     hoveredCustomPotId: null,
     hoveredSlideSwitchId: null,
+    hoveredMultimeterDialId: null,
     hoveredPotPin: null,
     hoveredUltrasonic: false,
     hoveredSocketId: null,
@@ -571,6 +859,7 @@ export function Workbench3DCanvas({
     onToggleCustomLed,
     onCustomPotChange,
     onToggleSlideSwitch,
+    onCycleMultimeterMode,
     onPotChange,
     onUltrasonicDistanceChange,
     onToggleWire,
@@ -586,6 +875,7 @@ export function Workbench3DCanvas({
     onToggleCustomLed,
     onCustomPotChange,
     onToggleSlideSwitch,
+    onCycleMultimeterMode,
     onPotChange,
     onUltrasonicDistanceChange,
     onToggleWire,
@@ -598,12 +888,44 @@ export function Workbench3DCanvas({
   const assemblyPlanRef = useRef(assemblyPlan);
   assemblyPlanRef.current = assemblyPlan;
 
+  const showBoard = useMemo(
+    () =>
+      workbenchMode === 'autowire' ||
+      customParts.some((p) => p.kind === 'arduino') ||
+      studentWires.some(
+        (w) => w.fromSocketId.startsWith('uno:') || w.toSocketId.startsWith('uno:'),
+      ),
+    [workbenchMode, customParts, studentWires],
+  );
+  const showBoardRef = useRef(showBoard);
+  showBoardRef.current = showBoard;
+
+  const showBreadboard = useMemo(
+    () =>
+      workbenchMode === 'autowire' ||
+      customParts.some(
+        (p) =>
+          p.kind === 'breadboard' ||
+          (p.placementMode === 'breadboard' && p.kind !== 'arduino'),
+      ) ||
+      studentWires.some(
+        (w) => w.fromSocketId.startsWith('bb:') || w.toSocketId.startsWith('bb:'),
+      ),
+    [workbenchMode, customParts, studentWires],
+  );
+  const showBreadboardRef = useRef(showBreadboard);
+  showBreadboardRef.current = showBreadboard;
+
   // STRICT MODE ISOLATION: Auto-Wire mode NEVER includes customTargetsRef!
   const syncActiveInteractionTargets = () => {
     const interaction = interactionRef.current;
     if (!interaction) return;
-    const base = unoResetMeshRef.current ? [unoResetMeshRef.current] : [];
-    if (workbenchModeRef.current === 'build') {
+    const base = showBoardRef.current && unoResetMeshRef.current ? [unoResetMeshRef.current] : [];
+    if (workbenchModeRef.current === 'robotics') {
+      interaction.setInteractiveTargets(
+        roboticsDriveModeRef.current ? [] : roboticsTargetsRef.current,
+      );
+    } else if (workbenchModeRef.current === 'build') {
       interaction.setInteractiveTargets([
         ...base,
         ...customTargetsRef.current,
@@ -645,6 +967,14 @@ export function Workbench3DCanvas({
     wb.scene.add(studentWiresRoot);
     studentWiresRootRef.current = studentWiresRoot;
 
+    const magicSmoke = new MagicSmokeSystem3D();
+    wb.scene.add(magicSmoke.group);
+    magicSmokeRef.current = magicSmoke;
+
+    const xrayFlow = new XRayFlowSystem3D();
+    wb.scene.add(xrayFlow.group);
+    xrayFlowRef.current = xrayFlow;
+
     const PREVIEW_POINTS = 24;
     const previewPositions = new Float32Array(PREVIEW_POINTS * 3);
     const previewGeo = wb.track(new THREE.BufferGeometry());
@@ -681,6 +1011,44 @@ export function Workbench3DCanvas({
     const targetRings = Array.from({ length: 6 }, () => makeFlatRing(0.09, 0.175, 0x22c55e, 0.88));
     const hazardRings = Array.from({ length: 6 }, () => makeFlatRing(0.095, 0.19, 0xef4444, 0.92));
 
+    // Smart 3D Wiring Area Highlights:
+    // 1) Breadboard connected 5-hole terminal strip / power rail glow bar
+    const stripHighlightGeo = wb.track(new THREE.PlaneGeometry(1, 1));
+    stripHighlightGeo.rotateX(-Math.PI / 2);
+    const stripHighlightMat = wb.track(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const stripHighlight = new THREE.Mesh(stripHighlightGeo, stripHighlightMat);
+    stripHighlight.visible = false;
+    stripHighlight.renderOrder = 7;
+    wb.scene.add(stripHighlight);
+
+    // 2) Color-coded 3D Wiring Zone Pin Halos (guides students to valid power/GND/signal targets!)
+    const wiringZoneHalos = Array.from({ length: 32 }, () => {
+      const geo = wb.track(new THREE.RingGeometry(0.085, 0.165, 20));
+      geo.rotateX(-Math.PI / 2);
+      const mat = wb.track(
+        new THREE.MeshBasicMaterial({
+          color: 0x22c55e,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 7;
+      wb.scene.add(mesh);
+      return { mesh, mat };
+    });
+
     wirePreviewRef.current = {
       line: previewLine,
       positions: previewPositions,
@@ -690,6 +1058,9 @@ export function Workbench3DCanvas({
       selectedRing,
       targetRings,
       hazardRings,
+      stripHighlight,
+      stripHighlightMat,
+      wiringZoneHalos,
     };
 
     // Translucent snap-ghost (tints cyan when valid, crimson when physically blocked)
@@ -796,6 +1167,7 @@ export function Workbench3DCanvas({
         onCustomLedToggle: (customId) => callbacksRef.current.onToggleCustomLed(customId),
         onCustomPotChange: (customId, val) => callbacksRef.current.onCustomPotChange(customId, val),
         onSlideSwitchToggle: (idOrPin) => callbacksRef.current.onToggleSlideSwitch(idOrPin),
+        onMultimeterModeCycle: (customId) => callbacksRef.current.onCycleMultimeterMode?.(customId),
         onPotChange: (pin, val) => callbacksRef.current.onPotChange(pin, val),
         onUltrasonicDistanceChange: (cm) => callbacksRef.current.onUltrasonicDistanceChange(cm),
         onWireToggle: (wireId) => {
@@ -922,12 +1294,69 @@ export function Workbench3DCanvas({
     });
     resizeObserver.observe(container);
 
+    // Robotics Arena draggable obstacle / Virtual Hand pointer interaction
+    let draggingArenaPropId: string | null = null;
+    const arenaRaycaster = new THREE.Raycaster();
+    const arenaNdc = new THREE.Vector2();
+    const arenaHitPt = new THREE.Vector3();
+
+    const onArenaPointerDown = (e: PointerEvent) => {
+      if (workbenchModeRef.current !== 'robotics') return;
+      const arena = roboticsArenaRef.current;
+      if (!arena || arena.draggablePropMeshes.length === 0) return;
+      const rect = wb.renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      arenaNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      arenaNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      arenaRaycaster.setFromCamera(arenaNdc, wb.camera);
+      const hits = arenaRaycaster.intersectObjects(arena.draggablePropMeshes, false);
+      if (hits.length > 0) {
+        const propId = hits[0].object.userData?.propId as string | undefined;
+        if (propId) {
+          draggingArenaPropId = propId;
+          wb.controls.enabled = false;
+        }
+      }
+    };
+
+    const onArenaPointerMove = (e: PointerEvent) => {
+      if (!draggingArenaPropId) return;
+      const arena = roboticsArenaRef.current;
+      if (!arena) return;
+      const rect = wb.renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      arenaNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      arenaNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      arenaRaycaster.setFromCamera(arenaNdc, wb.camera);
+      if (arenaRaycaster.ray.intersectPlane(_deskPlane, arenaHitPt)) {
+        arena.moveDraggableProp(draggingArenaPropId, arenaHitPt.x, arenaHitPt.z);
+      }
+    };
+
+    const onArenaPointerUp = () => {
+      if (draggingArenaPropId) {
+        draggingArenaPropId = null;
+        wb.controls.enabled = true;
+      }
+    };
+
+    wb.renderer.domElement.addEventListener('pointerdown', onArenaPointerDown);
+    window.addEventListener('pointermove', onArenaPointerMove);
+    window.addEventListener('pointerup', onArenaPointerUp);
+
     let frameId = 0;
     let disposed = false;
     let lastTime = performance.now();
+    let elapsedSec = 0;
+    let lastBadgeSyncMs = 0;
+    let lastFaultCount = 0;
+    let lastTelemetrySyncMs = 0;
     const _arcStart = new THREE.Vector3();
     const _arcMid = new THREE.Vector3();
     const _arcEnd = new THREE.Vector3();
+    const _projVec = new THREE.Vector3();
+    const _chassisPinWorldScratch = new THREE.Vector3();
+    const _autoWireFlowScratch: Record<string, WireFlowTelemetry> = {};
 
     function afterDraw(cb: () => void) {
       const gl = wb.renderer.getContext() as WebGL2RenderingContext;
@@ -958,6 +1387,7 @@ export function Workbench3DCanvas({
       const now = performance.now();
       const delta = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
+      elapsedSec += delta;
 
       wb.updateCameraReset(delta);
       wb.controls.update();
@@ -967,6 +1397,7 @@ export function Workbench3DCanvas({
       const hov = hoverStateRef.current;
       const disc = disconnectedRef.current;
       const isBuild = sim.workbenchMode === 'build';
+      const isRobotics = sim.workbenchMode === 'robotics';
 
       // Update active microcontroller board onboard LEDs & Reset spring
       const pin13 = sim.pinStates[13];
@@ -989,7 +1420,7 @@ export function Workbench3DCanvas({
       });
 
       // Update Auto-Assembled 3D Parts (Auto-Wire Mode ONLY)
-      if (!isBuild) {
+      if (!isBuild && !isRobotics) {
         for (const part of partsRef.current) {
           switch (part.kind) {
             case 'led': {
@@ -1188,6 +1619,165 @@ export function Workbench3DCanvas({
                 delta,
               );
               break;
+            case 'battery9v':
+              item.handle.update(
+                binding?.kind === 'battery9v' ? binding.supplying : false,
+                binding?.kind === 'battery9v' ? binding.shorted : false,
+                delta,
+              );
+              break;
+            case 'battery_aa':
+              item.handle.update(
+                binding?.kind === 'battery_aa' ? binding.supplying : false,
+                binding?.kind === 'battery_aa' ? binding.shorted : false,
+                delta,
+              );
+              break;
+            case 'lipo_battery':
+              item.handle.update(
+                binding?.kind === 'lipo_battery' ? binding.supplying : false,
+                binding?.kind === 'lipo_battery' ? binding.shorted : false,
+                delta,
+              );
+              break;
+            case 'l298n':
+              item.handle.update(
+                binding?.kind === 'l298n'
+                  ? (binding.powered12v || binding.powered5v) && binding.grounded
+                  : false,
+                binding?.kind === 'l298n'
+                  ? Math.abs(binding.motorALeftRpm) > 1 || Math.abs(binding.motorBRightRpm) > 1
+                  : false,
+                delta,
+              );
+              break;
+            case 'psu':
+              item.handle.update(
+                item.part.psuVoltage ?? 5,
+                sim.isRunning,
+                binding?.kind === 'psu' ? binding.shorted : false,
+                delta,
+              );
+              break;
+            case 'bulb':
+              item.handle.update(binding?.kind === 'bulb' ? binding.brightness : 0, delta);
+              break;
+            case 'toggleswitch':
+              item.handle.update(
+                Boolean(sim.slideSwitchStates[item.part.id]),
+                hov.hoveredSlideSwitchId === item.part.id,
+                delta,
+              );
+              break;
+            case 'multimeter':
+              item.handle.update({
+                mode: item.part.multimeterMode ?? 'DCV',
+                voltage:
+                  binding?.kind === 'multimeter' && binding.connected ? binding.voltage : null,
+                currentMa: binding?.kind === 'multimeter' ? binding.currentMa : 0,
+                resistanceOhms:
+                  binding?.kind === 'multimeter' ? binding.resistanceOhms : null,
+                continuity: binding?.kind === 'multimeter' ? binding.continuity : false,
+                connected: binding?.kind === 'multimeter' ? binding.connected : false,
+                hoveredDial: hov.hoveredMultimeterDialId === item.part.id,
+                delta,
+              });
+              break;
+            case 'capacitor':
+              item.handle.update(binding?.kind === 'capacitor' ? binding.charged : false, delta);
+              break;
+            case 'diode':
+              item.handle.update(binding?.kind === 'diode' ? binding.conducting : false, delta);
+              break;
+            case 'transistor':
+              item.handle.update(binding?.kind === 'transistor' ? binding.conducting : false, delta);
+              break;
+            case 'ic555':
+              item.handle.update(
+                binding?.kind === 'ic555' && binding.powered && binding.grounded && sim.isRunning,
+                binding?.kind === 'ic555' ? binding.outputHigh : false,
+                delta,
+              );
+              break;
+            case 'expanded_part': {
+              const ex = sim.extraSensors;
+              const k = item.part.kind;
+              if (k === 'gas_mq2') {
+                const lvl = Math.min(1, (ex?.gasPpm ?? 180) / 1000);
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'gas_mq2' && binding.powered && sim.isRunning),
+                  (ex?.gasPpm ?? 180) >= 420,
+                  lvl,
+                );
+              } else if (k === 'flame_sensor') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'flame_sensor' && binding.powered && sim.isRunning),
+                  Boolean(ex?.flameDetected),
+                );
+              } else if (k === 'pir_motion') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'pir_motion' && binding.powered && sim.isRunning),
+                  Boolean(ex?.pirMotion),
+                );
+              } else if (k === 'gyro_mpu6050') {
+                item.handle.setGyroState?.(
+                  Boolean(binding?.kind === 'gyro_mpu6050' && binding.powered && sim.isRunning),
+                  ex?.gyroTiltX ?? 0,
+                  ex?.gyroTiltY ?? 0,
+                );
+              } else if (k === 'dht22') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'dht22' && binding.powered && sim.isRunning),
+                  false,
+                );
+              } else if (k === 'soil_moisture') {
+                const lvl = (ex?.soilMoisturePct ?? 45) / 100;
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'soil_moisture' && binding.powered && sim.isRunning),
+                  (ex?.soilMoisturePct ?? 45) >= 60,
+                  lvl,
+                );
+              } else if (k === 'sound_sensor') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'sound_sensor' && binding.powered && sim.isRunning),
+                  (ex?.soundLevelPct ?? 25) >= 65,
+                );
+              } else if (k === 'ir_obstacle') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'ir_obstacle' && binding.powered && sim.isRunning),
+                  Boolean(ex?.irObstacle),
+                );
+              } else if (k === 'relay5v') {
+                item.handle.setSensorState?.(
+                  Boolean(binding?.kind === 'relay5v' && binding.powered && sim.isRunning),
+                  Boolean(binding?.kind === 'relay5v' && binding.energized),
+                );
+              } else if (k === 'mosfet') {
+                item.handle.setSensorState?.(
+                  sim.isRunning,
+                  Boolean(binding?.kind === 'mosfet' && binding.conducting),
+                );
+              } else if (k === 'vreg7805') {
+                item.handle.setSensorState?.(
+                  sim.isRunning,
+                  Boolean(binding?.kind === 'vreg7805' && binding.regulating),
+                );
+              } else if (k === 'stepper') {
+                const active = Boolean(binding?.kind === 'stepper' && binding.active);
+                item.handle.setStepperAngle?.(active ? elapsedSec * 2.6 : 0, active);
+              } else if (k === 'joystick') {
+                item.handle.setJoystickTilt?.(
+                  ex?.joystickX ?? 0,
+                  ex?.joystickY ?? 0,
+                  Boolean(sim.customPressedButtons[item.part.id]),
+                );
+              } else if (k === 'led_bargraph') {
+                item.handle.setBarLevel?.(
+                  binding?.kind === 'led_bargraph' ? binding.litSegments : 0,
+                );
+              }
+              break;
+            }
           }
         }
 
@@ -1205,37 +1795,54 @@ export function Workbench3DCanvas({
       // Update Live 3D Wire Drawing Preview Curve & World-Space Highlight Rings
       const wp = wirePreviewRef.current;
       if (wp) {
-        const pendingStart = isBuild ? pendingWireStartRef.current : null;
+        const canManualWire = isBuild || (isRobotics && !roboticsDriveModeRef.current);
+        const resolveWiringSocketWorld = (sid: string): THREE.Vector3 | null => {
+          if (isRobotics) {
+            const localPt = roboticsPinPosMapRef.current.get(sid);
+            const arena = roboticsArenaRef.current;
+            if (!localPt || !arena) return null;
+            arena.chassis.root.updateMatrixWorld(true);
+            return _chassisPinWorldScratch.copy(localPt).applyMatrix4(arena.chassis.root.matrixWorld).clone();
+          }
+          return getSocketCoord(sid).pos;
+        };
+
+        const pendingStart = canManualWire ? pendingWireStartRef.current : null;
         if (pendingStart) {
-          const startCoord = getSocketCoord(pendingStart);
-          wp.anchorRing.position.set(startCoord.pos.x, startCoord.pos.y + 0.015, startCoord.pos.z);
-          wp.anchorRing.visible = true;
+          const startPos = resolveWiringSocketWorld(pendingStart);
+          if (startPos) {
+            wp.anchorRing.position.set(startPos.x, startPos.y + 0.02, startPos.z);
+            wp.anchorRing.visible = true;
 
-          const endPos = hov.hoveredSocketId
-            ? getSocketCoord(hov.hoveredSocketId).pos
-            : hov.cursorWorldPos;
-          if (endPos) {
-            _arcStart.set(startCoord.pos.x, startCoord.pos.y + 0.14, startCoord.pos.z);
-            _arcEnd.set(endPos.x, endPos.y + 0.14, endPos.z);
-            const dist = _arcStart.distanceTo(_arcEnd);
-            _arcMid
-              .addVectors(_arcStart, _arcEnd)
-              .multiplyScalar(0.5)
-              .setY(Math.max(_arcStart.y, _arcEnd.y) + Math.min(2.1, 0.45 + dist * 0.18));
+            const endPos = hov.hoveredSocketId
+              ? (resolveWiringSocketWorld(hov.hoveredSocketId) ?? hov.cursorWorldPos)
+              : hov.cursorWorldPos;
+            if (endPos) {
+              _arcStart.set(startPos.x, startPos.y + 0.1, startPos.z);
+              _arcEnd.set(endPos.x, endPos.y + 0.1, endPos.z);
+              const dist = _arcStart.distanceTo(_arcEnd);
+              _arcMid
+                .addVectors(_arcStart, _arcEnd)
+                .multiplyScalar(0.5)
+                .setY(Math.max(_arcStart.y, _arcEnd.y) + Math.min(2.1, 0.45 + dist * 0.18));
 
-            const posAttr = wp.line.geometry.attributes.position as THREE.BufferAttribute;
-            for (let i = 0; i < PREVIEW_POINTS; i++) {
-              const t = i / (PREVIEW_POINTS - 1);
-              const inv = 1 - t;
-              const x = inv * inv * _arcStart.x + 2 * inv * t * _arcMid.x + t * t * _arcEnd.x;
-              const y = inv * inv * _arcStart.y + 2 * inv * t * _arcMid.y + t * t * _arcEnd.y;
-              const z = inv * inv * _arcStart.z + 2 * inv * t * _arcMid.z + t * t * _arcEnd.z;
-              posAttr.setXYZ(i, x, y, z);
+              const posAttr = wp.line.geometry.attributes.position as THREE.BufferAttribute;
+              for (let i = 0; i < PREVIEW_POINTS; i++) {
+                const t = i / (PREVIEW_POINTS - 1);
+                const inv = 1 - t;
+                const x = inv * inv * _arcStart.x + 2 * inv * t * _arcMid.x + t * t * _arcEnd.x;
+                const y = inv * inv * _arcStart.y + 2 * inv * t * _arcMid.y + t * t * _arcEnd.y;
+                const z = inv * inv * _arcStart.z + 2 * inv * t * _arcMid.z + t * t * _arcEnd.z;
+                posAttr.setXYZ(i, x, y, z);
+              }
+              posAttr.needsUpdate = true;
+              wp.material.color.set(wireColorRef.current);
+              wp.line.visible = true;
+            } else {
+              wp.line.visible = false;
             }
-            posAttr.needsUpdate = true;
-            wp.material.color.set(wireColorRef.current);
-            wp.line.visible = true;
           } else {
+            wp.anchorRing.visible = false;
             wp.line.visible = false;
           }
         } else {
@@ -1243,31 +1850,41 @@ export function Workbench3DCanvas({
           wp.line.visible = false;
         }
 
-        if (isBuild && hov.hoveredSocketId && !isDraggingPartRef.current) {
-          const hc = getSocketCoord(hov.hoveredSocketId);
-          wp.hoverRing.position.set(hc.pos.x, hc.pos.y + 0.016, hc.pos.z);
-          wp.hoverRing.visible = true;
+        if (canManualWire && hov.hoveredSocketId && !isDraggingPartRef.current) {
+          const hc = resolveWiringSocketWorld(hov.hoveredSocketId);
+          if (hc) {
+            wp.hoverRing.position.set(hc.x, hc.y + 0.02, hc.z);
+            wp.hoverRing.visible = true;
+          } else {
+            wp.hoverRing.visible = false;
+          }
         } else {
           wp.hoverRing.visible = false;
         }
 
         const selId = isBuild ? selectedPartIdRef.current : null;
         const selPart = selId ? customPartsRef.current.find((p) => p.id === selId) : null;
-        if (selPart) {
+        if (selPart && selPart.kind !== 'arduino' && selPart.kind !== 'breadboard') {
           wp.selectedRing.position.set(
             selPart.worldPos.x,
             selPart.placementMode === 'bench' ? 0.04 : BB_TOP_Y + 0.014,
             selPart.worldPos.z,
           );
           const scale =
-            selPart.kind === 'lcd1602'
+            selPart.kind === 'lcd1602' || selPart.kind === 'psu'
               ? 3.2
-              : selPart.kind === 'servo' ||
-                  selPart.kind === 'ultrasonic' ||
-                  selPart.kind === 'oled' ||
-                  selPart.kind === 'dcmotor'
-                ? 2.1
-                : 1.05;
+              : selPart.kind === 'multimeter'
+                ? 2.8
+                : selPart.kind === 'servo' ||
+                    selPart.kind === 'ultrasonic' ||
+                    selPart.kind === 'oled' ||
+                    selPart.kind === 'dcmotor' ||
+                    selPart.kind === 'battery9v' ||
+                    selPart.kind === 'battery_aa' ||
+                    selPart.kind === 'bulb' ||
+                    selPart.kind === 'toggleswitch'
+                  ? 2.1
+                  : 1.05;
           wp.selectedRing.scale.set(scale, scale, scale);
           wp.selectedRing.visible = true;
         } else {
@@ -1296,6 +1913,325 @@ export function Workbench3DCanvas({
             ring.visible = false;
           }
         });
+
+        // Smart 3D Wiring Area Highlights:
+        // A) Breadboard connected 5-hole strip or power rail illumination on hover
+        const isWiringActive =
+          canManualWire && (buildToolRef.current === 'wire' || Boolean(pendingStart));
+        const hoveredSid = hov.hoveredSocketId;
+        if (isBuild && isWiringActive && hoveredSid && hoveredSid.startsWith('bb:') && !isDraggingPartRef.current) {
+          const mainMatch = /^bb:([a-j]):(\d+)$/.exec(hoveredSid);
+          const railMatch = /^bb:(topVcc|topGnd|botVcc|botGnd):(\d+)$/.exec(hoveredSid);
+          if (mainMatch) {
+            const row = mainMatch[1];
+            const colIdx = Number(mainMatch[2]);
+            const topHalf = row <= 'e';
+            const wx = BB_POS.x + bbColLocalX(colIdx, getBbCols());
+            const wz = BB_POS.z + (topHalf ? (BB_LOCAL_Z.a + BB_LOCAL_Z.e) / 2 : (BB_LOCAL_Z.f + BB_LOCAL_Z.j) / 2);
+            wp.stripHighlight.position.set(wx, BB_TOP_Y + 0.012, wz);
+            wp.stripHighlight.scale.set(0.24, 1, 1.24);
+            wp.stripHighlightMat.color.setHex(0x38bdf8);
+            wp.stripHighlightMat.opacity = 0.36 + 0.1 * Math.sin(elapsedSec * 5.2);
+            wp.stripHighlight.visible = true;
+          } else if (railMatch) {
+            const rail = railMatch[1] as BreadboardRail;
+            const wz = BB_POS.z + BB_LOCAL_Z[rail];
+            wp.stripHighlight.position.set(BB_POS.x, BB_TOP_Y + 0.012, wz);
+            wp.stripHighlight.scale.set(BB_W - 0.65, 1, 0.22);
+            wp.stripHighlightMat.color.setHex(rail.includes('Vcc') ? 0xef4444 : 0x38bdf8);
+            wp.stripHighlightMat.opacity = 0.34 + 0.1 * Math.sin(elapsedSec * 5.2);
+            wp.stripHighlight.visible = true;
+          } else {
+            wp.stripHighlight.visible = false;
+          }
+        } else {
+          wp.stripHighlight.visible = false;
+        }
+
+        // B) Color-coded glowing 3D pin halos showing compatible wiring zones (Bench & Robotics Arena!)
+        if (isWiringActive && !isDraggingPartRef.current) {
+          const classifyPin = (sid: string): 'power' | 'ground' | 'analog' | 'signal' => {
+            const low = sid.toLowerCase();
+            if (low.includes('gnd') || low.endsWith(':neg')) return 'ground';
+            if (
+              low.includes('5v') ||
+              low.includes('3.3v') ||
+              low.includes('v12') ||
+              low.includes('vcc') ||
+              low.endsWith(':pos') ||
+              low.includes('topvcc') ||
+              low.includes('botvcc')
+            ) {
+              return 'power';
+            }
+            if (
+              low.includes(':a0') ||
+              low.includes(':a1') ||
+              low.includes(':a2') ||
+              low.includes(':a3') ||
+              low.includes(':a4') ||
+              low.includes(':a5') ||
+              low.endsWith(':ao') ||
+              low.endsWith(':sda') ||
+              low.endsWith(':scl') ||
+              low.endsWith(':vrx') ||
+              low.endsWith(':vry')
+            ) {
+              return 'analog';
+            }
+            return 'signal';
+          };
+
+          const startKind = pendingStart ? classifyPin(pendingStart) : null;
+          const haloCandidates: Array<{ pos: THREE.Vector3; hex: number }> = [];
+          const hexForKind = (k: 'power' | 'ground' | 'analog' | 'signal') =>
+            k === 'power' ? 0xef4444 : k === 'ground' ? 0x38bdf8 : k === 'analog' ? 0xf59e0b : 0x22c55e;
+
+          const candidateIds: string[] = [];
+          if (isRobotics) {
+            for (const sid of roboticsPinPosMapRef.current.keys()) {
+              candidateIds.push(sid);
+            }
+          } else {
+            // Collect offboard component terminals + key board header pins
+            for (const p of customPartsRef.current) {
+              if (p.kind === 'arduino') {
+                candidateIds.push(
+                  'uno:5V',
+                  'uno:3.3V',
+                  'uno:GND_BOT',
+                  'uno:GND_TOP',
+                  'uno:13',
+                  'uno:12',
+                  'uno:11',
+                  'uno:10',
+                  'uno:9',
+                  'uno:8',
+                  'uno:7',
+                  'uno:6',
+                  'uno:5',
+                  'uno:A0',
+                  'uno:A1',
+                  'uno:SDA',
+                  'uno:SCL',
+                );
+              } else if (p.socketIds && p.socketIds.length > 0) {
+                for (const sid of p.socketIds) {
+                  if (sid.startsWith('offboard:') || !pendingStart) {
+                    candidateIds.push(sid);
+                  }
+                }
+              }
+            }
+          }
+
+          const seen = new Set<string>();
+          for (const sid of candidateIds) {
+            if (sid === pendingStart || seen.has(sid)) continue;
+            seen.add(sid);
+            const pk = classifyPin(sid);
+            // When start pin is picked, emphasize compatible destination class!
+            if (startKind === 'power' && pk !== 'power') continue;
+            if (startKind === 'ground' && pk !== 'ground') continue;
+            if (startKind === 'analog' && pk !== 'analog' && pk !== 'signal') continue;
+            const pt = resolveWiringSocketWorld(sid);
+            if (!pt) continue;
+            haloCandidates.push({ pos: pt, hex: hexForKind(pk) });
+            if (haloCandidates.length >= wp.wiringZoneHalos.length) break;
+          }
+
+          const pulseScale = 1 + 0.14 * Math.sin(elapsedSec * 5.6);
+          const pulseAlpha = 0.56 + 0.22 * Math.sin(elapsedSec * 5.6);
+          wp.wiringZoneHalos.forEach((halo, idx) => {
+            if (idx < haloCandidates.length) {
+              const item = haloCandidates[idx];
+              halo.mesh.position.set(item.pos.x, item.pos.y + 0.022, item.pos.z);
+              halo.mesh.scale.set(pulseScale, pulseScale, pulseScale);
+              halo.mat.color.setHex(item.hex);
+              halo.mat.opacity = pulseAlpha;
+              halo.mesh.visible = true;
+            } else {
+              halo.mesh.visible = false;
+            }
+          });
+        } else {
+          wp.wiringZoneHalos.forEach((halo) => {
+            halo.mesh.visible = false;
+          });
+        }
+      }
+
+      // Update Live Electron Flow ("X-Ray Mode")
+      if (xrayFlowRef.current) {
+        if (xrayModeRef.current && isBuild) {
+          xrayFlowRef.current.update({
+            enabled: true,
+            wires: studentWireHandlesRef.current,
+            wireFlows: sim.solveResult.mna?.wireFlows ?? {},
+            elapsedSec,
+            delta,
+          });
+        } else if (xrayModeRef.current && !isRobotics) {
+          for (const wire of wiresRef.current) {
+            const isDisc = disc.has(wire.spec.id);
+            const pk = wire.spec.pinKey;
+            if (isDisc || !sim.isRunning) {
+              _autoWireFlowScratch[wire.spec.id] = {
+                wireId: wire.spec.id,
+                signalKind: 'idle',
+                voltage: 0,
+                currentAmps: 0,
+                direction: 0,
+              };
+            } else if (pk === '5V') {
+              _autoWireFlowScratch[wire.spec.id] = {
+                wireId: wire.spec.id,
+                signalKind: 'power',
+                voltage: 5,
+                currentAmps: 0.08,
+                direction: 1,
+              };
+            } else if (pk === 'GND') {
+              _autoWireFlowScratch[wire.spec.id] = {
+                wireId: wire.spec.id,
+                signalKind: 'ground',
+                voltage: 0,
+                currentAmps: 0.06,
+                direction: -1,
+              };
+            } else {
+              const num = pk ? parseInt(pk, 10) : NaN;
+              const st = Number.isNaN(num) ? null : sim.pinStates[num];
+              const active = Boolean(st && st.value > 0) || Boolean(pk && pk.startsWith('A'));
+              _autoWireFlowScratch[wire.spec.id] = {
+                wireId: wire.spec.id,
+                signalKind: active ? (st?.mode === 'pwm' ? 'pwm' : 'signal') : 'idle',
+                voltage: active ? 5 : 0,
+                currentAmps: active ? 0.025 : 0,
+                direction: active ? 1 : 0,
+              };
+            }
+          }
+          xrayFlowRef.current.update({
+            enabled: true,
+            wires: wiresRef.current,
+            wireFlows: _autoWireFlowScratch,
+            elapsedSec,
+            delta,
+          });
+        } else {
+          xrayFlowRef.current.update({
+            enabled: false,
+            wires: [],
+            wireFlows: {},
+            elapsedSec,
+            delta,
+          });
+        }
+      }
+
+      // Update Safe "Magic Smoke" Overload Particle System & 3D->2D Floating Fault Badges
+      const activeFaults = isBuild && sim.isRunning ? (sim.solveResult.mna?.faults ?? []) : [];
+      if (magicSmokeRef.current) {
+        const newlyTriggered = magicSmokeRef.current.update(activeFaults, delta);
+        if (newlyTriggered.length > 0) {
+          soundEffects.playMagicSmokePop();
+        }
+      }
+      if (activeFaults.length !== lastFaultCount || (activeFaults.length > 0 && now - lastBadgeSyncMs > 75)) {
+        lastFaultCount = activeFaults.length;
+        lastBadgeSyncMs = now;
+        if (activeFaults.length === 0) {
+          setFaultBadges((prev) => (prev.length === 0 ? prev : []));
+        } else {
+          const w = wb.renderer.domElement.clientWidth;
+          const h = wb.renderer.domElement.clientHeight;
+          const nextBadges: ProjectedFaultBadge[] = activeFaults.map((fault) => {
+            const anchor = fault.worldAnchor;
+            if (!anchor || w <= 0 || h <= 0) {
+              return { fault, screenX: w * 0.5, screenY: 110, visible: true };
+            }
+            _projVec.set(anchor.x, anchor.y + 0.72, anchor.z).project(wb.camera);
+            const sx = (_projVec.x * 0.5 + 0.5) * w;
+            const sy = (-_projVec.y * 0.5 + 0.5) * h;
+            return {
+              fault,
+              screenX: Math.max(90, Math.min(w - 90, sx)),
+              screenY: Math.max(84, Math.min(h - 90, sy)),
+              visible: _projVec.z < 1,
+            };
+          });
+          setFaultBadges(nextBadges);
+        }
+      }
+
+      // Step Rapier.js 3D Robotics Arena Physics & Ultrasonic Cone Raycasting
+      // Pure Code-Driven & Wiring-Driven Physics: NO automatic driving without user wiring + code!
+      if (isRobotics && roboticsArenaRef.current?.ready) {
+        const arena = roboticsArenaRef.current;
+        const driving = roboticsDriveModeRef.current && sim.isRunning;
+        const hasUs = customPartsRef.current.some(
+          (p) => p.kind === 'ultrasonic' && p.chassisSocketId === 'mount_front_ultrasonic',
+        );
+        const l298nBinding = Object.values(sim.solveResult.partBindings).find(
+          (b): b is Extract<typeof b, { kind: 'l298n' }> => b.kind === 'l298n',
+        );
+
+        let leftRpm = 0;
+        let rightRpm = 0;
+
+        if (driving && !sim.solveResult.hasShortCircuit) {
+          if (l298nBinding && (l298nBinding.powered12v || l298nBinding.powered5v)) {
+            leftRpm = l298nBinding.motorALeftRpm;
+            rightRpm = l298nBinding.motorBRightRpm;
+          } else {
+            // Also support direct motor wiring (without L298N) when each BO motor is wired to Arduino/Battery
+            const leftMotorPart = customPartsRef.current.find(
+              (p) => p.chassisSocketId === 'mount_motor_left',
+            );
+            const rightMotorPart = customPartsRef.current.find(
+              (p) => p.chassisSocketId === 'mount_motor_right',
+            );
+            const lb = leftMotorPart ? sim.solveResult.partBindings[leftMotorPart.id] : undefined;
+            const rb = rightMotorPart ? sim.solveResult.partBindings[rightMotorPart.id] : undefined;
+            if (lb?.kind === 'dcmotor' && lb.active) {
+              leftRpm = ((lb.speed || 255) / 255) * 165 * (lb.direction === 'BACKWARD' ? -1 : 1);
+            }
+            if (rb?.kind === 'dcmotor' && rb.active) {
+              rightRpm = ((rb.speed || 255) / 255) * 165 * (rb.direction === 'BACKWARD' ? -1 : 1);
+            }
+          }
+        }
+
+        const roverPowered = Boolean(
+          sim.isRunning &&
+            (l298nBinding?.powered12v ||
+              l298nBinding?.powered5v ||
+              Math.abs(leftRpm) > 1 ||
+              Math.abs(rightRpm) > 1),
+        );
+        arena.chassis.setHeadlightsPowered(roverPowered);
+
+        const stepOut = arena.step({
+          delta,
+          driveMode: driving,
+          leftMotorRpm: leftRpm,
+          rightMotorRpm: rightRpm,
+          hasUltrasonic: hasUs,
+        });
+
+        if (now - lastTelemetrySyncMs > 35) {
+          lastTelemetrySyncMs = now;
+          const roundedCm = Math.max(2, Math.min(200, Math.round(stepOut.sonarDistanceCm)));
+          callbacksRef.current.onUltrasonicDistanceChange(roundedCm);
+          onRoboticsTelemetryUpdateRef.current?.({
+            leftRpm: Math.round(leftRpm),
+            rightRpm: Math.round(rightRpm),
+            sonarCm: roundedCm,
+            echoUs: stepOut.sonarEchoUs,
+            obstacleDetected: stepOut.obstacleDetected,
+          });
+        }
       }
 
       hoverLabelSprite.update(hov.hoveredPartLabel, hov.hoveredPartPos, delta);
@@ -1315,6 +2251,9 @@ export function Workbench3DCanvas({
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
+      wb.renderer.domElement.removeEventListener('pointerdown', onArenaPointerDown);
+      window.removeEventListener('pointermove', onArenaPointerMove);
+      window.removeEventListener('pointerup', onArenaPointerUp);
       wb.renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       wb.renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
@@ -1334,6 +2273,14 @@ export function Workbench3DCanvas({
         boardModelRef.current.disposables.forEach((d) => d.dispose());
         boardModelRef.current = null;
       }
+
+      magicSmokeRef.current?.dispose();
+      xrayFlowRef.current?.dispose();
+      roboticsArenaRef.current?.dispose();
+      magicSmokeRef.current = null;
+      xrayFlowRef.current = null;
+      roboticsArenaRef.current = null;
+      roboticsInitStartedRef.current = false;
 
       hoverLabelSprite.dispose();
       breadboardModelRef.current?.dispose();
@@ -1373,6 +2320,8 @@ export function Workbench3DCanvas({
     };
 
     const nextBoard = createBoardModel3D(boardId, wb.maxAnisotropy, boardTrack);
+    const pinLbls = nextBoard.group.userData?.pinLabelsGroup as THREE.Group | undefined;
+    if (pinLbls) pinLbls.visible = showPinLabelsRef.current;
     bRoot.add(nextBoard.group);
     boardModelRef.current = { handle: nextBoard, disposables: boardDisposables };
     unoResetMeshRef.current = nextBoard.resetHitMesh;
@@ -1380,8 +2329,19 @@ export function Workbench3DCanvas({
     syncActiveInteractionTargets();
   }, [boardId]);
 
-  // 1b. STRICT MODE ISOLATION: Show ONLY active mode's 3D roots & interaction targets
+  // 1a-2. Toggle 3D Board Pin Number Legend Rails Visibility
   useEffect(() => {
+    const pinLbls = boardModelRef.current?.handle.group.userData?.pinLabelsGroup as
+      | THREE.Group
+      | undefined;
+    if (pinLbls) {
+      pinLbls.visible = showPinLabels;
+    }
+  }, [showPinLabels]);
+
+  // 1b. STRICT MODE ISOLATION + Blank Canvas Visibility + Robotics Arena Toggle
+  useEffect(() => {
+    const isRobotics = workbenchMode === 'robotics';
     if (circuitRootRef.current) {
       circuitRootRef.current.visible = workbenchMode === 'autowire';
     }
@@ -1391,9 +2351,148 @@ export function Workbench3DCanvas({
     if (studentWiresRootRef.current) {
       studentWiresRootRef.current.visible = workbenchMode === 'build';
     }
+    if (boardRootRef.current) {
+      boardRootRef.current.visible = !isRobotics && showBoard;
+    }
+    if (breadboardRootRef.current) {
+      breadboardRootRef.current.visible = !isRobotics && showBreadboard;
+    }
+    if (roboticsArenaRef.current) {
+      roboticsArenaRef.current.group.visible = isRobotics;
+    }
+    if (isRobotics && !roboticsInitStartedRef.current && sceneHandleRef.current) {
+      roboticsInitStartedRef.current = true;
+      const wb = sceneHandleRef.current;
+      void createRoboticsArena3D(wb.maxAnisotropy).then((arena) => {
+        if (!sceneHandleRef.current) {
+          arena.dispose();
+          return;
+        }
+        arena.group.visible = workbenchModeRef.current === 'robotics';
+        arena.setSonarConeVisible(sonarConeVisibleRef.current);
+        arena.setDriveMode(roboticsDriveModeRef.current);
+        wb.scene.add(arena.group);
+        roboticsArenaRef.current = arena;
+        setRoboticsReadyNonce((n) => n + 1);
+      });
+    }
     interactionRef.current?.setInteractionMode(workbenchMode, buildTool);
+    interactionRef.current?.setVisibleSurfaces(!isRobotics && showBoard, !isRobotics && showBreadboard);
     syncActiveInteractionTargets();
-  }, [workbenchMode, buildTool]);
+  }, [workbenchMode, buildTool, showBoard, showBreadboard]);
+
+  // 1b-2. Sync Robotics Arena Chassis Mounted Parts, Local Wires, Manual Wiring Pins, Drive Mode & Sonar Cone
+  useEffect(() => {
+    const arena = roboticsArenaRef.current;
+    if (!arena) return;
+    arena.setDriveMode(roboticsDriveMode);
+    arena.setSonarConeVisible(sonarConeVisible);
+
+    // Clear previous chassis interactive pin overlay markers
+    if (roboticsPinGroupRef.current) {
+      arena.chassis.root.remove(roboticsPinGroupRef.current);
+      roboticsPinGroupRef.current = null;
+    }
+    roboticsPinDisposablesRef.current.forEach((d) => d.dispose());
+    roboticsPinDisposablesRef.current = [];
+    roboticsPinPosMapRef.current.clear();
+    roboticsTargetsRef.current = [];
+
+    if (workbenchMode === 'robotics') {
+      arena.chassis.syncMountedParts({
+        parts: customParts,
+        wires: studentWires,
+        boardId,
+        maxAnisotropy: sceneHandleRef.current?.maxAnisotropy ?? 8,
+        xrayMode,
+        showPinLabels,
+      });
+
+      const pinGroup = new THREE.Group();
+      const pinDisposables: { dispose: () => void }[] = [];
+      const trackPin = <T extends { dispose: () => void }>(r: T): T => {
+        pinDisposables.push(r);
+        return r;
+      };
+      const endpoints = arena.chassis.getPinEndpoints();
+      const padGeo = trackPin(new THREE.CylinderGeometry(0.058, 0.068, 0.045, 12));
+      const hitGeo = trackPin(new THREE.SphereGeometry(0.145, 10, 8));
+      const hitMat = trackPin(new THREE.MeshBasicMaterial({ visible: false }));
+      const colorMats = new Map<number, THREE.MeshStandardMaterial>();
+      const getPinMat = (hex: number) => {
+        let m = colorMats.get(hex);
+        if (!m) {
+          m = trackPin(
+            new THREE.MeshStandardMaterial({
+              color: new THREE.Color(hex),
+              emissive: new THREE.Color(hex),
+              emissiveIntensity: 0.45,
+              roughness: 0.3,
+              metalness: 0.5,
+            }),
+          );
+          colorMats.set(hex, m);
+        }
+        return m;
+      };
+
+      const targets: THREE.Object3D[] = [];
+      for (const ep of endpoints) {
+        roboticsPinPosMapRef.current.set(ep.socketId, ep.localPos.clone());
+        if (!roboticsDriveMode) {
+          const pad = new THREE.Mesh(padGeo, getPinMat(ep.accentHex));
+          pad.position.copy(ep.localPos);
+          pad.position.y += 0.025;
+          pinGroup.add(pad);
+
+          const hit = new THREE.Mesh(hitGeo, hitMat);
+          hit.position.copy(ep.localPos);
+          hit.position.y += 0.04;
+          hit.userData = {
+            interactiveType: 'chassis_socket',
+            socketId: ep.socketId,
+            partLabel: ep.label,
+          };
+          pinGroup.add(hit);
+          targets.push(hit);
+        }
+      }
+
+      if (!roboticsDriveMode) {
+        arena.chassis.root.add(pinGroup);
+        roboticsPinGroupRef.current = pinGroup;
+        roboticsPinDisposablesRef.current = pinDisposables;
+        targets.push(...arena.chassis.getLocalWireHitMeshes());
+      } else {
+        pinDisposables.forEach((d) => d.dispose());
+      }
+      roboticsTargetsRef.current = targets;
+      syncActiveInteractionTargets();
+    }
+  }, [
+    workbenchMode,
+    customParts,
+    studentWires,
+    boardId,
+    xrayMode,
+    showPinLabels,
+    roboticsDriveMode,
+    sonarConeVisible,
+    roboticsReadyNonce,
+  ]);
+
+  useEffect(() => {
+    if (resetRoverNonce > 0) {
+      roboticsArenaRef.current?.resetRoverAndObstacles();
+    }
+  }, [resetRoverNonce]);
+
+  // 1b-3. Apply X-Ray Semi-Transparent Wire Insulation Whenever Toggle Changes
+  useEffect(() => {
+    wiresRef.current.forEach((w) => w.setXRayMode(xrayMode));
+    studentWireHandlesRef.current.forEach((w) => w.setXRayMode(xrayMode));
+    roboticsArenaRef.current?.chassis.setXRayMode(xrayMode);
+  }, [xrayMode]);
 
   // 1c. Build or Resize Solderless Breadboard Mesh & Shadow Coverage Whenever bbCols Changes
   useEffect(() => {
@@ -1480,9 +2579,10 @@ export function Workbench3DCanvas({
     }
 
     if (assemblyPlan.pot) {
-      const pot = createPotentiometer3D({
+      const pot = createUpgradedPotentiometer3D({
         analogPin: assemblyPlan.pot.analogPin,
         legSocketIds: assemblyPlan.pot.legSocketIds,
+        maxAnisotropy: maxAniso,
       });
       nextParts.push(pot);
       root.add(pot.group);
@@ -1552,10 +2652,11 @@ export function Workbench3DCanvas({
     }
 
     if (assemblyPlan.ultrasonic) {
-      const us = createUltrasonic3D({
+      const us = createUpgradedUltrasonic3D({
         trigPin: assemblyPlan.ultrasonic.trigPin,
         echoPin: assemblyPlan.ultrasonic.echoPin,
         legSocketIds: assemblyPlan.ultrasonic.legSocketIds,
+        maxAnisotropy: maxAniso,
       });
       nextParts.push(us);
       root.add(us.group);
@@ -1566,9 +2667,10 @@ export function Workbench3DCanvas({
     }
 
     if (assemblyPlan.servo) {
-      const srv = createServo3D({
+      const srv = createUpgradedServo3D({
         pin: assemblyPlan.servo.pin,
         worldPos: assemblyPlan.servo.worldPos,
+        maxAnisotropy: maxAniso,
       });
       nextParts.push(srv);
       root.add(srv.group);
@@ -1576,10 +2678,11 @@ export function Workbench3DCanvas({
     }
 
     if (assemblyPlan.motor) {
-      const fan = createDcFan3D({
+      const fan = createBoGearedMotor3D({
         dirPin: assemblyPlan.motor.dirPin,
         pwmPin: assemblyPlan.motor.pwmPin,
         worldPos: assemblyPlan.motor.worldPos,
+        maxAnisotropy: maxAniso,
       });
       nextParts.push(fan);
       root.add(fan.group);
@@ -1597,8 +2700,9 @@ export function Workbench3DCanvas({
     }
 
     if (assemblyPlan.oled) {
-      const oled = createOled128x643D({
+      const oled = createUpgradedOled3D({
         worldPos: assemblyPlan.oled.worldPos,
+        freestanding: true,
         maxAnisotropy: maxAniso,
       });
       nextParts.push(oled);
@@ -1608,6 +2712,7 @@ export function Workbench3DCanvas({
 
     assemblyPlan.wires.forEach((wireSpec) => {
       const wire = buildManhattanWireMesh(wireSpec, 'wire');
+      wire.setXRayMode(xrayModeRef.current);
       nextWires.push(wire);
       root.add(wire.group);
       interactiveTargets.push(wire.hitMesh);
@@ -1636,6 +2741,15 @@ export function Workbench3DCanvas({
     customHandlesRef.current = [];
     unregisterOffboardSocketsWithPrefix('offboard:student_servo_');
     unregisterOffboardSocketsWithPrefix('offboard:custom-');
+    unregisterOffboardSocketsWithPrefix('offboard:bat9v-');
+    unregisterOffboardSocketsWithPrefix('offboard:bataa-');
+    unregisterOffboardSocketsWithPrefix('offboard:lipo-');
+    unregisterOffboardSocketsWithPrefix('offboard:l298n-');
+    unregisterOffboardSocketsWithPrefix('offboard:psu-');
+    unregisterOffboardSocketsWithPrefix('offboard:bulb-');
+    unregisterOffboardSocketsWithPrefix('offboard:togsw-');
+    unregisterOffboardSocketsWithPrefix('offboard:meter-');
+    unregisterOffboardSocketsWithPrefix('offboard:rover-');
 
     studentWireHandlesRef.current.forEach((w) => {
       studentWiresRoot.remove(w.group);
@@ -1739,15 +2853,20 @@ export function Workbench3DCanvas({
         nextCustomTargets.push(sw.hitMesh);
         nextRuntimes.push({ part, handle: sw, extraDisposables: [] });
       } else if (part.kind === 'pot') {
+        const isFreePot = part.placementMode === 'bench';
         const row = part.bbRow ?? 'h';
         const c = Math.min(cols - 3, col);
-        const sockets: [string, string, string] =
-          part.socketIds && part.socketIds.length >= 3
+        const sockets: [string, string, string] | undefined = isFreePot
+          ? undefined
+          : part.socketIds && part.socketIds.length >= 3
             ? [part.socketIds[0], part.socketIds[1], part.socketIds[2]]
             : [bbHoleId(row, c), bbHoleId(row, c + 1), bbHoleId(row, c + 2)];
-        const pot = createPotentiometer3D({
+        const pot = createUpgradedPotentiometer3D({
           customId: part.id,
           legSocketIds: sockets,
+          freestanding: isFreePot,
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
         });
         customRoot.add(pot.group);
         nextCustomTargets.push(pot.hitMesh);
@@ -1832,29 +2951,45 @@ export function Workbench3DCanvas({
         nextCustomTargets.push(rgb.labelHitMesh);
         nextRuntimes.push({ part, handle: rgb, extraDisposables: [] });
       } else if (part.kind === 'servo') {
-        const sx = getBbRightX(cols) + 2.15;
-        const sz = part.worldPos.z;
-        const srv = createServo3D({
+        const srv = createUpgradedServo3D({
           pin: 400 + idx,
-          worldPos: new THREE.Vector3(sx, 0, sz),
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
           socketPrefix: `offboard:student_servo_${part.id}`,
+          maxAnisotropy: maxAniso,
           customId: part.id,
         });
         customRoot.add(srv.group);
         nextCustomTargets.push(srv.labelHitMesh);
         nextRuntimes.push({ part, handle: srv, extraDisposables: [] });
       } else if (part.kind === 'dcmotor') {
-        const sx = getBbRightX(cols) + 2.15;
-        const sz = part.worldPos.z;
-        const fan = createDcFan3D({
+        const motor = createBoGearedMotor3D({
           dirPin: 4,
           pwmPin: 5,
-          worldPos: new THREE.Vector3(sx, 0, sz),
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
           customId: part.id,
         });
-        customRoot.add(fan.group);
-        nextCustomTargets.push(fan.labelHitMesh);
-        nextRuntimes.push({ part, handle: fan, extraDisposables: [] });
+        customRoot.add(motor.group);
+        nextCustomTargets.push(motor.labelHitMesh);
+        nextRuntimes.push({ part, handle: motor, extraDisposables: [] });
+      } else if (part.kind === 'l298n') {
+        const drv = createL298N3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(drv.group);
+        nextCustomTargets.push(drv.labelHitMesh);
+        nextRuntimes.push({ part, handle: drv, extraDisposables: [] });
+      } else if (part.kind === 'lipo_battery') {
+        const lipo = createLipoBatteryPack3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(lipo.group);
+        nextCustomTargets.push(lipo.labelHitMesh);
+        nextRuntimes.push({ part, handle: lipo, extraDisposables: [] });
       } else if (part.kind === 'lcd1602') {
         const lcd = createLcd16023D({
           worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
@@ -1865,8 +3000,15 @@ export function Workbench3DCanvas({
         nextCustomTargets.push(lcd.labelHitMesh);
         nextRuntimes.push({ part, handle: lcd, extraDisposables: [] });
       } else if (part.kind === 'oled') {
-        const oled = createOled128x643D({
+        const isFreeOled = part.placementMode !== 'breadboard';
+        const oledSockets: [string, string, string, string] | undefined =
+          !isFreeOled && part.socketIds && part.socketIds.length >= 4
+            ? [part.socketIds[0], part.socketIds[1], part.socketIds[2], part.socketIds[3]]
+            : undefined;
+        const oled = createUpgradedOled3D({
           worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          legSocketIds: oledSockets,
+          freestanding: isFreeOled,
           maxAnisotropy: maxAniso,
           customId: part.id,
         });
@@ -1874,15 +3016,21 @@ export function Workbench3DCanvas({
         nextCustomTargets.push(oled.labelHitMesh);
         nextRuntimes.push({ part, handle: oled, extraDisposables: [] });
       } else if (part.kind === 'ultrasonic') {
+        const isFreeUs = part.placementMode === 'bench';
         const c = Math.max(2, Math.min(cols - 6, col));
-        const sockets: [string, string, string, string] =
-          part.socketIds && part.socketIds.length >= 4
+        const sockets: [string, string, string, string] | undefined = isFreeUs
+          ? undefined
+          : part.socketIds && part.socketIds.length >= 4
             ? [part.socketIds[0], part.socketIds[1], part.socketIds[2], part.socketIds[3]]
             : [bbHoleId('j', c), bbHoleId('j', c + 1), bbHoleId('j', c + 2), bbHoleId('j', c + 3)];
-        const us = createUltrasonic3D({
+        const us = createUpgradedUltrasonic3D({
           trigPin: 9,
           echoPin: 10,
           legSocketIds: sockets,
+          freestanding: isFreeUs,
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
         });
         us.labelHitMesh.userData.interactiveType = 'student_part';
         us.labelHitMesh.userData.customId = part.id;
@@ -1893,6 +3041,311 @@ export function Workbench3DCanvas({
           interaction.setUltrasonicRailBounds(us.railOriginZ, us.railLength);
         }
         nextRuntimes.push({ part, handle: us, extraDisposables: [] });
+      } else if (part.kind === 'battery9v') {
+        const bat = createBattery9V3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(bat.group);
+        nextCustomTargets.push(bat.labelHitMesh);
+        nextRuntimes.push({ part, handle: bat, extraDisposables: [] });
+      } else if (part.kind === 'battery_aa') {
+        const bat = createBatteryAA3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(bat.group);
+        nextCustomTargets.push(bat.labelHitMesh);
+        nextRuntimes.push({ part, handle: bat, extraDisposables: [] });
+      } else if (part.kind === 'psu') {
+        const psu = createDcPowerSupply3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(psu.group);
+        nextCustomTargets.push(psu.labelHitMesh);
+        nextRuntimes.push({ part, handle: psu, extraDisposables: [] });
+      } else if (part.kind === 'bulb') {
+        const bulb = createLightBulb3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          customId: part.id,
+        });
+        customRoot.add(bulb.group);
+        nextCustomTargets.push(bulb.labelHitMesh);
+        nextRuntimes.push({ part, handle: bulb, extraDisposables: [] });
+      } else if (part.kind === 'toggleswitch') {
+        const tog = createToggleSwitch3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          customId: part.id,
+        });
+        tog.hitMesh.userData.interactiveType = 'custom_slideswitch';
+        tog.hitMesh.userData.customId = part.id;
+        customRoot.add(tog.group);
+        nextCustomTargets.push(tog.hitMesh);
+        nextRuntimes.push({ part, handle: tog, extraDisposables: [] });
+      } else if (part.kind === 'multimeter') {
+        const meter = createMultimeter3D({
+          worldPos: new THREE.Vector3(part.worldPos.x, 0, part.worldPos.z),
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(meter.group);
+        nextCustomTargets.push(meter.dialHitMesh, meter.labelHitMesh);
+        nextRuntimes.push({ part, handle: meter, extraDisposables: [] });
+      } else if (part.kind === 'capacitor') {
+        const row = part.bbRow ?? 'd';
+        const raw0 = part.socketIds?.[0] ?? bbHoleId(row, col);
+        const raw1 = part.socketIds?.[1] ?? bbHoleId(row, Math.min(cols - 1, col + 1));
+        const posId = part.reversed ? raw1 : raw0;
+        const negId = part.reversed ? raw0 : raw1;
+        const cap = createCapacitor3D({
+          posSocketId: posId,
+          negSocketId: negId,
+          customId: part.id,
+        });
+        customRoot.add(cap.group);
+        nextCustomTargets.push(cap.labelHitMesh);
+        nextRuntimes.push({ part, handle: cap, extraDisposables: [] });
+      } else if (part.kind === 'diode') {
+        const row = part.bbRow ?? 'd';
+        const raw0 = part.socketIds?.[0] ?? bbHoleId(row, col);
+        const raw1 = part.socketIds?.[1] ?? bbHoleId(row, Math.min(cols - 1, col + 2));
+        const anodeId = part.reversed ? raw1 : raw0;
+        const cathodeId = part.reversed ? raw0 : raw1;
+        const dio = createDiode3D({
+          anodeSocketId: anodeId,
+          cathodeSocketId: cathodeId,
+          customId: part.id,
+        });
+        customRoot.add(dio.group);
+        nextCustomTargets.push(dio.labelHitMesh);
+        nextRuntimes.push({ part, handle: dio, extraDisposables: [] });
+      } else if (part.kind === 'transistor') {
+        const row = part.bbRow ?? 'd';
+        const c = Math.min(cols - 3, col);
+        const sockets: [string, string, string] =
+          part.socketIds && part.socketIds.length >= 3
+            ? [part.socketIds[0], part.socketIds[1], part.socketIds[2]]
+            : [bbHoleId(row, c), bbHoleId(row, c + 1), bbHoleId(row, c + 2)];
+        const npn = createTransistorNpn3D({
+          legSocketIds: sockets,
+          customId: part.id,
+        });
+        customRoot.add(npn.group);
+        nextCustomTargets.push(npn.labelHitMesh);
+        nextRuntimes.push({ part, handle: npn, extraDisposables: [] });
+      } else if (part.kind === 'ic555') {
+        const c = Math.min(cols - 4, col);
+        const sockets =
+          part.socketIds && part.socketIds.length >= 8
+            ? part.socketIds
+            : [
+                bbHoleId('f', c),
+                bbHoleId('f', c + 1),
+                bbHoleId('f', c + 2),
+                bbHoleId('f', c + 3),
+                bbHoleId('e', c + 3),
+                bbHoleId('e', c + 2),
+                bbHoleId('e', c + 1),
+                bbHoleId('e', c),
+              ];
+        const ic = createIc5553D({
+          socketIds: sockets,
+          maxAnisotropy: maxAniso,
+          customId: part.id,
+        });
+        customRoot.add(ic.group);
+        nextCustomTargets.push(ic.labelHitMesh);
+        nextRuntimes.push({ part, handle: ic, extraDisposables: [] });
+      } else if (
+        part.kind === 'gas_mq2' ||
+        part.kind === 'flame_sensor' ||
+        part.kind === 'pir_motion' ||
+        part.kind === 'gyro_mpu6050' ||
+        part.kind === 'dht22' ||
+        part.kind === 'soil_moisture' ||
+        part.kind === 'sound_sensor' ||
+        part.kind === 'ir_obstacle' ||
+        part.kind === 'relay5v' ||
+        part.kind === 'inductor' ||
+        part.kind === 'ceramic_cap' ||
+        part.kind === 'mosfet' ||
+        part.kind === 'vreg7805' ||
+        part.kind === 'stepper' ||
+        part.kind === 'joystick' ||
+        part.kind === 'led_bargraph'
+      ) {
+        const def = COMPONENT_DEFINITIONS[part.kind];
+        const extraDisposables: { dispose: () => void }[] = [];
+        let builtGroup: THREE.Group;
+        let setSensorState: ExpandedPart3DHandle['setSensorState'];
+        let setGyroState: ExpandedPart3DHandle['setGyroState'];
+        let setStepperAngle: ExpandedPart3DHandle['setStepperAngle'];
+        let setJoystickTilt: ExpandedPart3DHandle['setJoystickTilt'];
+        let setBarLevel: ExpandedPart3DHandle['setBarLevel'];
+
+        switch (part.kind) {
+          case 'gas_mq2': {
+            const h = createGasMq23D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'flame_sensor': {
+            const h = createFlameSensor3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'pir_motion': {
+            const h = createPirMotion3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'gyro_mpu6050': {
+            const h = createGyroMpu60503D();
+            builtGroup = h.group;
+            setGyroState = h.setState;
+            break;
+          }
+          case 'dht22': {
+            const h = createDht223D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'soil_moisture': {
+            const h = createSoilMoisture3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'sound_sensor': {
+            const h = createSoundSensor3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'ir_obstacle': {
+            const h = createIrObstacle3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'relay5v': {
+            const h = createRelay5v3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'inductor':
+            builtGroup = createInductor3D();
+            break;
+          case 'ceramic_cap':
+            builtGroup = createCeramicCap3D();
+            break;
+          case 'mosfet': {
+            const h = createMosfet3D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'vreg7805': {
+            const h = createVreg78053D();
+            builtGroup = h.group;
+            setSensorState = h.setState;
+            break;
+          }
+          case 'stepper': {
+            const h = createStepperMotor3D();
+            builtGroup = h.group;
+            setStepperAngle = h.setAngle;
+            break;
+          }
+          case 'joystick': {
+            const h = createJoystick3D();
+            builtGroup = h.group;
+            setJoystickTilt = h.setTilt;
+            break;
+          }
+          case 'led_bargraph': {
+            const h = createLedBarGraph3D();
+            builtGroup = h.group;
+            setBarLevel = h.setLevel;
+            break;
+          }
+        }
+
+        const isDesk = part.placementMode !== 'breadboard';
+        const baseY = isDesk ? 0 : BB_TOP_Y;
+        let wx = part.worldPos.x;
+        let wz = part.worldPos.z;
+        if (!isDesk && part.socketIds.length >= 2) {
+          const p0 = getSocketCoord(part.socketIds[0]).pos;
+          const pLast = getSocketCoord(part.socketIds[part.socketIds.length - 1]).pos;
+          wx = (p0.x + pLast.x) / 2;
+          wz = (p0.z + pLast.z) / 2;
+        }
+        builtGroup.position.set(wx, baseY, wz);
+
+        // Register exact offboard pin coordinates for freestanding sensor/actuator modules
+        if (isDesk) {
+          for (const pinDef of def.pins) {
+            const sid = `offboard:${part.id}:${pinDef.id}`;
+            registerOffboardSocket(
+              sid,
+              new THREE.Vector3(
+                wx + pinDef.localPos[0],
+                baseY + pinDef.localPos[1],
+                wz + pinDef.localPos[2],
+              ),
+            );
+          }
+        }
+
+        // Hitbox for selection, dragging & hover label
+        const hitW = Math.max(0.75, def.footprintMm.w / 10);
+        const hitH = Math.max(0.65, def.footprintMm.h / 10);
+        const hitD = Math.max(0.65, def.footprintMm.d / 10);
+        const hitGeo = new THREE.BoxGeometry(hitW, hitH, hitD);
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        extraDisposables.push(hitGeo, hitMat);
+        const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitMesh.position.set(0, hitH * 0.5, 0);
+        hitMesh.userData = {
+          interactiveType: 'student_part',
+          customId: part.id,
+          partLabel: `${def.name} (${def.pins.map((p) => p.label).join(' · ')})`,
+          labelWorldPos: new THREE.Vector3(wx, baseY + hitH + 0.35, wz),
+        };
+        builtGroup.add(hitMesh);
+
+        const wrappedHandle: ExpandedPart3DHandle = {
+          kind: 'expanded_part',
+          group: builtGroup,
+          setSensorState,
+          setGyroState,
+          setStepperAngle,
+          setJoystickTilt,
+          setBarLevel,
+          dispose: () => {
+            builtGroup.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                obj.geometry?.dispose();
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach((m) => m?.dispose?.());
+              }
+            });
+          },
+        };
+
+        customRoot.add(builtGroup);
+        nextCustomTargets.push(hitMesh);
+        nextRuntimes.push({ part, handle: wrappedHandle, extraDisposables });
       }
     });
 
@@ -1914,6 +3367,7 @@ export function Workbench3DCanvas({
       const routed = routeCircuitWiresWithAvoidance(rawSpecs, obstacles);
       routed.forEach((spec) => {
         const meshHandle = buildManhattanWireMesh(spec, 'student_wire');
+        meshHandle.setXRayMode(xrayModeRef.current);
         nextStudentWires.push(meshHandle);
         studentWiresRoot.add(meshHandle.group);
         nextStudentWireTargets.push(meshHandle.hitMesh);
@@ -1937,6 +3391,7 @@ export function Workbench3DCanvas({
   const clearDragOverlay = () => {
     isDraggingPartRef.current = false;
     if (dragGhostRef.current) dragGhostRef.current.group.visible = false;
+    roboticsArenaRef.current?.chassis.highlightCompatibleSockets(null, new Set());
     breadboardModelRef.current?.setRowHighlightState({
       validRows: [],
       activeRows: [],
@@ -1947,8 +3402,31 @@ export function Workbench3DCanvas({
     setDragPreview((prev) => (prev === null ? prev : null));
   };
 
+  const findNearestChassisSocket = (
+    kind: CustomPlacedPart['kind'],
+    worldPt: THREE.Vector3,
+  ): ChassisSocketId | null => {
+    const compat = getCompatibleChassisSockets(kind);
+    if (compat.length === 0) return null;
+    const arena = roboticsArenaRef.current;
+    const chassisPos = arena?.chassis.root.position ?? new THREE.Vector3();
+    let best: ChassisSocketId | null = null;
+    let bestDist = Infinity;
+    for (const sid of compat) {
+      const spec = CHASSIS_SOCKET_SPECS[sid];
+      const wx = chassisPos.x + spec.localPos.x;
+      const wz = chassisPos.z + spec.localPos.z;
+      const d = Math.hypot(worldPt.x - wx, worldPt.z - wz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = sid;
+      }
+    }
+    return best;
+  };
+
   const handleCanvasDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    if (workbenchModeRef.current !== 'build') return;
+    if (workbenchModeRef.current !== 'build' && workbenchModeRef.current !== 'robotics') return;
     const hasCustomPart =
       e.dataTransfer.types.includes(CUSTOM_PART_DRAG_MIME) ||
       e.dataTransfer.types.includes('text/plain');
@@ -1958,20 +3436,69 @@ export function Workbench3DCanvas({
 
     const wb = sceneHandleRef.current;
     if (!wb) return;
+    const activePayload = activeDragPayloadRef.current;
+    const kind = activePayload?.kind ?? 'led';
+
+    // Enforce strict board / selected-part / Robotics Arena compatibility
+    const selectedKind = selectedPartIdRef.current
+      ? (customPartsRef.current.find((p) => p.id === selectedPartIdRef.current)?.kind ?? null)
+      : null;
+    const compatCheck = isPartCompatibleWithContext(kind, {
+      workbenchMode: workbenchModeRef.current === 'robotics' ? 'robotics' : 'build',
+      selectedPartKind: selectedKind,
+      activeBoardId: boardIdRef.current,
+    });
+    if (!compatCheck.compatible) {
+      e.dataTransfer.dropEffect = 'none';
+      const msg = compatCheck.reason ?? 'Incompatible with current selection';
+      setDragPreview((prev) =>
+        prev && prev.label === msg && prev.blocked ? prev : { label: msg, blocked: true },
+      );
+      return;
+    }
+
+    // Robotics Arena Mode: Illuminate compatible cyan chassis snap-sockets!
+    if (workbenchModeRef.current === 'robotics') {
+      const arena = roboticsArenaRef.current;
+      const occupied = new Set<ChassisSocketId>();
+      customPartsRef.current.forEach((p) => {
+        if (p.chassisSocketId) occupied.add(p.chassisSocketId);
+      });
+      arena?.chassis.highlightCompatibleSockets(kind, occupied);
+      const hitPt = raycastBreadboardSurface(
+        e.clientX,
+        e.clientY,
+        wb.renderer.domElement,
+        wb.camera,
+        undefined,
+        true,
+      );
+      const compat = getCompatibleChassisSockets(kind);
+      const nearest = hitPt ? findNearestChassisSocket(kind, hitPt) : compat[0] ?? null;
+      const blocked = !nearest;
+      e.dataTransfer.dropEffect = blocked ? 'none' : 'copy';
+      const label = nearest
+        ? `Snap to ${CHASSIS_SOCKET_SPECS[nearest].label}`
+        : `Not a chassis-mount part (${ALL_CHASSIS_SOCKET_IDS.length} rover sockets available)`;
+      setDragPreview((prev) =>
+        prev && prev.label === label && prev.blocked === blocked ? prev : { label, blocked },
+      );
+      return;
+    }
+    const preferDesk = isBenchMountKind(kind) || !showBreadboardRef.current;
     const hitPoint = raycastBreadboardSurface(
       e.clientX,
       e.clientY,
       wb.renderer.domElement,
       wb.camera,
-      breadboardModelRef.current?.rayTargets,
+      showBreadboardRef.current ? breadboardModelRef.current?.rayTargets : undefined,
+      preferDesk,
     );
     if (!hitPoint) {
       clearDragOverlay();
       return;
     }
 
-    const activePayload = activeDragPayloadRef.current;
-    const kind = activePayload?.kind ?? 'led';
     const snap = snapPartToBreadboardGrid(
       hitPoint.x,
       hitPoint.z,
@@ -1993,6 +3520,9 @@ export function Workbench3DCanvas({
     const isBlocked = collision.blocked;
     e.dataTransfer.dropEffect = isBlocked ? 'none' : 'copy';
 
+    const resolvedPlacement =
+      snap.placementMode ?? (isBenchMountKind(kind) ? 'bench' : 'breadboard');
+
     if (dragGhostRef.current) {
       const ghost = dragGhostRef.current;
       ghost.group.visible = snap.valid;
@@ -2000,16 +3530,16 @@ export function Workbench3DCanvas({
       if (snap.valid) {
         ghost.group.position.set(
           snap.centerWorldPos.x,
-          isBenchMountKind(kind) ? 0 : BB_TOP_Y,
+          resolvedPlacement === 'bench' ? 0 : BB_TOP_Y,
           snap.centerWorldPos.z,
         );
         ghost.led.visible = kind === 'led';
-        ghost.resistor.visible = kind === 'resistor';
+        ghost.resistor.visible = kind === 'resistor' || kind === 'diode';
         ghost.resistor.rotation.y = snap.bbHalf === 'center' ? Math.PI / 2 : 0;
-        ghost.button.visible = kind === 'button';
-        ghost.pot.visible = kind === 'pot';
-        ghost.buzzer.visible = kind === 'buzzer';
-        ghost.rgb.visible = kind === 'rgb';
+        ghost.button.visible = kind === 'button' || kind === 'ic555';
+        ghost.pot.visible = kind === 'pot' || kind === 'capacitor';
+        ghost.buzzer.visible = kind === 'buzzer' || kind === 'bulb';
+        ghost.rgb.visible = kind === 'rgb' || kind === 'transistor';
         ghost.servo.visible = kind === 'servo' || kind === 'dcmotor';
         ghost.ultrasonic.visible = kind === 'ultrasonic';
         ghost.genericBox.visible =
@@ -2018,17 +3548,28 @@ export function Workbench3DCanvas({
           kind === 'ldr' ||
           kind === 'dht11' ||
           kind === 'sevenseg' ||
-          kind === 'slideswitch';
+          kind === 'slideswitch' ||
+          kind === 'battery9v' ||
+          kind === 'battery_aa' ||
+          kind === 'lipo_battery' ||
+          kind === 'l298n' ||
+          kind === 'psu' ||
+          kind === 'toggleswitch' ||
+          kind === 'multimeter' ||
+          kind === 'arduino' ||
+          kind === 'breadboard';
       }
     }
 
-    breadboardModelRef.current?.setRowHighlightState({
-      validRows: isBlocked ? [] : snap.validRows,
-      activeRows: isBlocked ? [] : snap.activeRows,
-      hoveredStrip: null,
-      powerRailHighlight: null,
-      snapPinPositions: isBlocked ? [] : snap.pinPositions,
-    });
+    if (showBreadboardRef.current) {
+      breadboardModelRef.current?.setRowHighlightState({
+        validRows: isBlocked ? [] : snap.validRows,
+        activeRows: isBlocked ? [] : snap.activeRows,
+        hoveredStrip: null,
+        powerRailHighlight: null,
+        snapPinPositions: isBlocked ? [] : snap.pinPositions,
+      });
+    }
 
     const nextLabel = isBlocked
       ? `Space blocked — overlaps existing ${collision.reason ?? 'part'}`
@@ -2040,11 +3581,58 @@ export function Workbench3DCanvas({
     );
   };
 
+  const makePartId = (kind: CustomPlacedPart['kind']): string => {
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (kind === 'battery9v') return `bat9v-${suffix}`;
+    if (kind === 'battery_aa') return `bataa-${suffix}`;
+    if (kind === 'lipo_battery') return `lipo-${suffix}`;
+    if (kind === 'l298n') return `l298n-${suffix}`;
+    if (kind === 'psu') return `psu-${suffix}`;
+    if (kind === 'bulb') return `bulb-${suffix}`;
+    if (kind === 'toggleswitch') return `togsw-${suffix}`;
+    if (kind === 'multimeter') return `meter-${suffix}`;
+    return `custom-${suffix}`;
+  };
+
   const buildSocketIdsForPlacedPart = (
     id: string,
     kind: CustomPlacedPart['kind'],
     snapSockets: string[],
+    placementMode: 'breadboard' | 'bench' | 'chassis' = 'bench',
   ): string[] => {
+    if (kind === 'arduino' || kind === 'breadboard') return [];
+    if (
+      kind === 'battery9v' ||
+      kind === 'battery_aa' ||
+      kind === 'lipo_battery' ||
+      kind === 'psu' ||
+      kind === 'multimeter'
+    ) {
+      return [`offboard:${id}:pos`, `offboard:${id}:neg`];
+    }
+    if (kind === 'l298n') {
+      return [
+        `offboard:${id}:v12`,
+        `offboard:${id}:gnd`,
+        `offboard:${id}:v5`,
+        `offboard:${id}:ena`,
+        `offboard:${id}:in1`,
+        `offboard:${id}:in2`,
+        `offboard:${id}:in3`,
+        `offboard:${id}:in4`,
+        `offboard:${id}:enb`,
+        `offboard:${id}:out1`,
+        `offboard:${id}:out2`,
+        `offboard:${id}:out3`,
+        `offboard:${id}:out4`,
+      ];
+    }
+    if (kind === 'bulb') {
+      return [`offboard:${id}:a`, `offboard:${id}:b`];
+    }
+    if (kind === 'toggleswitch') {
+      return [`offboard:${id}:nc`, `offboard:${id}:com`, `offboard:${id}:no`];
+    }
     if (kind === 'servo') {
       return [
         `offboard:student_servo_${id}:vcc`,
@@ -2063,7 +3651,7 @@ export function Workbench3DCanvas({
         `offboard:${id}:scl`,
       ];
     }
-    if (kind === 'oled') {
+    if (kind === 'oled' && placementMode !== 'breadboard') {
       return [
         `offboard:${id}:vcc`,
         `offboard:${id}:gnd`,
@@ -2071,11 +3659,28 @@ export function Workbench3DCanvas({
         `offboard:${id}:sda`,
       ];
     }
+    if (kind === 'ultrasonic' && placementMode !== 'breadboard') {
+      return [
+        `offboard:${id}:vcc`,
+        `offboard:${id}:trig`,
+        `offboard:${id}:echo`,
+        `offboard:${id}:gnd`,
+      ];
+    }
+    if (kind === 'pot' && placementMode !== 'breadboard') {
+      return [`offboard:${id}:a`, `offboard:${id}:w`, `offboard:${id}:b`];
+    }
+    if (placementMode !== 'breadboard') {
+      const def = COMPONENT_DEFINITIONS[kind];
+      if (def && def.pins.length > 0) {
+        return def.pins.map((p) => `offboard:${id}:${p.id}`);
+      }
+    }
     return snapSockets;
   };
 
   const handleCanvasDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    if (workbenchModeRef.current !== 'build') return;
+    if (workbenchModeRef.current !== 'build' && workbenchModeRef.current !== 'robotics') return;
     const raw =
       e.dataTransfer.getData(CUSTOM_PART_DRAG_MIME) || e.dataTransfer.getData('text/plain');
     clearDragOverlay();
@@ -2093,12 +3698,58 @@ export function Workbench3DCanvas({
     e.preventDefault();
     const wb = sceneHandleRef.current;
     if (!wb) return;
+
+    const selectedKind = selectedPartIdRef.current
+      ? (customPartsRef.current.find((p) => p.id === selectedPartIdRef.current)?.kind ?? null)
+      : null;
+    if (
+      !isPartCompatibleWithContext(payload.kind, {
+        workbenchMode: workbenchModeRef.current === 'robotics' ? 'robotics' : 'build',
+        selectedPartKind: selectedKind,
+        activeBoardId: boardIdRef.current,
+      }).compatible
+    ) {
+      return;
+    }
+
+    // Robotics Arena Mode: Snap dropped compatible component directly to named chassis socket!
+    if (workbenchModeRef.current === 'robotics') {
+      const hitPt = raycastBreadboardSurface(
+        e.clientX,
+        e.clientY,
+        wb.renderer.domElement,
+        wb.camera,
+        undefined,
+        true,
+      );
+      const nearestSocket = hitPt
+        ? findNearestChassisSocket(payload.kind, hitPt)
+        : getCompatibleChassisSockets(payload.kind)[0] ?? null;
+      if (!nearestSocket) return;
+      const id = makePartId(payload.kind);
+      if (payload.kind === 'arduino' && payload.boardId) {
+        onBoardChange?.(payload.boardId);
+      }
+      const spec = CHASSIS_SOCKET_SPECS[nearestSocket];
+      onPlaceCustomPart({
+        id,
+        kind: payload.kind,
+        placementMode: 'chassis',
+        chassisSocketId: nearestSocket,
+        socketIds: buildSocketIdsForPlacedPart(id, payload.kind, [], 'chassis'),
+        worldPos: { x: spec.localPos.x, y: 0, z: spec.localPos.z },
+      });
+      return;
+    }
+
+    const preferDesk = isBenchMountKind(payload.kind) || !showBreadboardRef.current;
     const hitPoint = raycastBreadboardSurface(
       e.clientX,
       e.clientY,
       wb.renderer.domElement,
       wb.camera,
-      breadboardModelRef.current?.rayTargets,
+      showBreadboardRef.current ? breadboardModelRef.current?.rayTargets : undefined,
+      preferDesk,
     );
     if (!hitPoint) return;
 
@@ -2109,6 +3760,12 @@ export function Workbench3DCanvas({
       payload.colorName,
     );
     if (!snap.valid) return;
+
+    const resolvedPlacement =
+      snap.placementMode ??
+      (isBenchMountKind(payload.kind) || (!showBreadboardRef.current && isHybridBreadboardOrBenchKind(payload.kind))
+        ? 'bench'
+        : 'breadboard');
 
     const collision = checkPartFootprintCollision(
       {
@@ -2122,30 +3779,98 @@ export function Workbench3DCanvas({
     );
     if (collision.blocked) return;
 
-    const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = makePartId(payload.kind);
+    if (payload.kind === 'arduino' && payload.boardId) {
+      onBoardChange?.(payload.boardId);
+    }
     onPlaceCustomPart({
       id,
       kind: payload.kind,
       colorName: payload.colorName,
       resistorOhms: payload.kind === 'resistor' ? payload.resistorOhms ?? 220 : undefined,
-      placementMode: isBenchMountKind(payload.kind) ? 'bench' : 'breadboard',
-      bbCol: snap.bbCol,
-      bbRow: snap.bbRow,
-      bbHalf: snap.bbHalf,
+      psuVoltage: payload.kind === 'psu' ? payload.psuVoltage ?? 5 : undefined,
+      capacitorUf: payload.kind === 'capacitor' ? 100 : undefined,
+      placementMode: resolvedPlacement,
+      bbCol: resolvedPlacement === 'breadboard' ? snap.bbCol : undefined,
+      bbRow: resolvedPlacement === 'breadboard' ? snap.bbRow : undefined,
+      bbHalf: resolvedPlacement === 'breadboard' ? snap.bbHalf : undefined,
       vertical: payload.kind === 'resistor' && snap.bbHalf === 'center',
-      socketIds: buildSocketIdsForPlacedPart(id, payload.kind, snap.socketIds),
-      worldPos: snap.centerWorldPos,
+      socketIds: buildSocketIdsForPlacedPart(id, payload.kind, snap.socketIds, resolvedPlacement),
+      worldPos:
+        resolvedPlacement === 'bench'
+          ? { x: snap.centerWorldPos.x, y: 0, z: snap.centerWorldPos.z }
+          : snap.centerWorldPos,
     });
   };
 
   const handleQuickAddCustomPart = (payload: CustomPartDragPayload) => {
-    const cols = getBbCols();
-    const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const selectedKind = selectedPartIdRef.current
+      ? (customPartsRef.current.find((p) => p.id === selectedPartIdRef.current)?.kind ?? null)
+      : null;
+    if (
+      !isPartCompatibleWithContext(payload.kind, {
+        workbenchMode: workbenchModeRef.current === 'robotics' ? 'robotics' : 'build',
+        selectedPartKind: selectedKind,
+        activeBoardId: boardIdRef.current,
+      }).compatible
+    ) {
+      return;
+    }
 
-    // Bench-mounted parts: find an open bench slot without overlapping existing bench parts
+    const cols = getBbCols();
+    const id = makePartId(payload.kind);
+
+    if (workbenchModeRef.current === 'robotics') {
+      const compat = getCompatibleChassisSockets(payload.kind);
+      if (compat.length === 0) return;
+      const occupied = new Set(
+        customPartsRef.current.map((p) => p.chassisSocketId).filter(Boolean),
+      );
+      const chosenSocket = compat.find((s) => !occupied.has(s)) ?? compat[0];
+      if (payload.kind === 'arduino' && payload.boardId) {
+        onBoardChange?.(payload.boardId);
+      }
+      const spec = CHASSIS_SOCKET_SPECS[chosenSocket];
+      onPlaceCustomPart({
+        id,
+        kind: payload.kind,
+        placementMode: 'chassis',
+        chassisSocketId: chosenSocket,
+        socketIds: buildSocketIdsForPlacedPart(id, payload.kind, [], 'chassis'),
+        worldPos: { x: spec.localPos.x, y: 0, z: spec.localPos.z },
+      });
+      return;
+    }
+
+    if (payload.kind === 'arduino' || payload.kind === 'breadboard') {
+      if (payload.kind === 'arduino' && payload.boardId) {
+        onBoardChange?.(payload.boardId);
+      }
+      onPlaceCustomPart({
+        id,
+        kind: payload.kind,
+        placementMode: 'bench',
+        socketIds: [],
+        worldPos: { x: 0, y: 0, z: 0 },
+      });
+      return;
+    }
+
+    // Bench-mounted parts: centered layout on blank canvas, neat dock layout alongside breadboard
     if (isBenchMountKind(payload.kind)) {
-      const candidatePositions: Array<{ x: number; y: number; z: number }> =
-        payload.kind === 'lcd1602'
+      const noBoardYet = !showBreadboardRef.current && !showBoardRef.current;
+      const candidatePositions: Array<{ x: number; y: number; z: number }> = noBoardYet
+        ? [
+            { x: -3.2, y: 0, z: 0.4 },
+            { x: 0.4, y: 0, z: 0.4 },
+            { x: 3.8, y: 0, z: 0.4 },
+            { x: -1.6, y: 0, z: -2.8 },
+            { x: 2.2, y: 0, z: -2.8 },
+            { x: -4.2, y: 0, z: 3.4 },
+            { x: 0.2, y: 0, z: 3.4 },
+            { x: 4.2, y: 0, z: 3.4 },
+          ]
+        : payload.kind === 'lcd1602'
           ? [
               { x: BB_POS.x - 1.4, y: 0, z: -4.25 },
               { x: BB_POS.x + 3.2, y: 0, z: -4.25 },
@@ -2158,9 +3883,15 @@ export function Workbench3DCanvas({
                 { x: BB_POS.x + 5.2, y: 0, z: -4.2 },
               ]
             : [
-                { x: getBbRightX(cols) + 2.15, y: 0, z: -1.1 },
-                { x: getBbRightX(cols) + 2.15, y: 0, z: 1.55 },
-                { x: getBbRightX(cols) + 2.15, y: 0, z: -3.2 },
+                { x: getBbRightX(cols) + 2.6, y: 0, z: -1.4 },
+                { x: getBbRightX(cols) + 2.6, y: 0, z: 2.2 },
+                { x: getBbRightX(cols) + 5.4, y: 0, z: -1.4 },
+                { x: getBbRightX(cols) + 5.4, y: 0, z: 2.2 },
+                { x: BB_POS.x - 3.0, y: 0, z: -4.7 },
+                { x: BB_POS.x + 1.2, y: 0, z: -4.7 },
+                { x: BB_POS.x + 5.0, y: 0, z: -4.7 },
+                { x: BB_POS.x - 2.0, y: 0, z: 4.8 },
+                { x: BB_POS.x + 2.4, y: 0, z: 4.8 },
               ];
 
       const chosen =
@@ -2170,11 +3901,12 @@ export function Workbench3DCanvas({
               { kind: payload.kind, centerWorldPos: pos, socketIds: [] },
               customParts,
             ).blocked,
-        ) ?? candidatePositions[0];
+        ) ?? { x: getBbRightX(cols) + 2.8, y: 0, z: 4.8 };
 
       onPlaceCustomPart({
         id,
         kind: payload.kind,
+        psuVoltage: payload.kind === 'psu' ? payload.psuVoltage ?? 5 : undefined,
         placementMode: 'bench',
         socketIds: buildSocketIdsForPlacedPart(id, payload.kind, []),
         worldPos: chosen,
@@ -2184,7 +3916,10 @@ export function Workbench3DCanvas({
 
     // Breadboard-mounted parts: scan columns & preferred Z rows for the first collision-free slot
     const preferredZs =
-      payload.kind === 'button' || payload.kind === 'resistor' || payload.kind === 'sevenseg'
+      payload.kind === 'button' ||
+      payload.kind === 'resistor' ||
+      payload.kind === 'sevenseg' ||
+      payload.kind === 'ic555'
         ? [BB_POS.z]
         : payload.kind === 'ultrasonic'
           ? [BB_POS.z + 1.416]
@@ -2233,6 +3968,7 @@ export function Workbench3DCanvas({
       kind: payload.kind,
       colorName: payload.colorName,
       resistorOhms: payload.kind === 'resistor' ? payload.resistorOhms ?? 220 : undefined,
+      capacitorUf: payload.kind === 'capacitor' ? 100 : undefined,
       placementMode: 'breadboard',
       bbCol: bestSnap.bbCol,
       bbHalf: bestSnap.bbHalf,
@@ -2364,6 +4100,46 @@ export function Workbench3DCanvas({
         } else if (p.kind === 'sevenseg' && p.socketIds.length >= 2) {
           setRole(p.socketIds[0], '7-Segment Data');
           setRole(p.socketIds[1], '7-Segment GND');
+        } else if (p.kind === 'battery9v' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], '9V Battery (+)');
+          exact.set(p.socketIds[1], '9V Battery (- / GND)');
+        } else if (p.kind === 'lipo_battery' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], '7.4V LiPo Battery (+)');
+          exact.set(p.socketIds[1], '7.4V LiPo Battery (- / GND)');
+        } else if (p.kind === 'l298n' && p.socketIds.length >= 4) {
+          p.socketIds.forEach((sid) => {
+            const suf = sid.split(':').pop()?.toUpperCase() ?? 'PIN';
+            exact.set(sid, `L298N ${suf}`);
+          });
+        } else if (p.kind === 'battery_aa' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], '3V AA Pack (+)');
+          exact.set(p.socketIds[1], '3V AA Pack (- / GND)');
+        } else if (p.kind === 'psu' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], `DC Power Supply (+${p.psuVoltage ?? 5}V)`);
+          exact.set(p.socketIds[1], 'DC Power Supply (- / GND)');
+        } else if (p.kind === 'multimeter' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], 'Multimeter Red Probe (+)');
+          exact.set(p.socketIds[1], 'Multimeter Black Probe (-)');
+        } else if (p.kind === 'bulb' && p.socketIds.length >= 2) {
+          exact.set(p.socketIds[0], 'Light Bulb Terminal A');
+          exact.set(p.socketIds[1], 'Light Bulb Terminal B');
+        } else if (p.kind === 'toggleswitch' && p.socketIds.length >= 3) {
+          exact.set(p.socketIds[0], 'Toggle Switch NC (OFF)');
+          exact.set(p.socketIds[1], 'Toggle Switch Common (COM)');
+          exact.set(p.socketIds[2], 'Toggle Switch NO (ON)');
+        } else if (p.kind === 'capacitor' && p.socketIds.length >= 2) {
+          setRole(p.reversed ? p.socketIds[1] : p.socketIds[0], 'Capacitor (+)');
+          setRole(p.reversed ? p.socketIds[0] : p.socketIds[1], 'Capacitor (-)');
+        } else if (p.kind === 'diode' && p.socketIds.length >= 2) {
+          setRole(p.reversed ? p.socketIds[1] : p.socketIds[0], '1N4007 Diode Anode (+)');
+          setRole(p.reversed ? p.socketIds[0] : p.socketIds[1], '1N4007 Diode Cathode (-)');
+        } else if (p.kind === 'transistor' && p.socketIds.length >= 3) {
+          setRole(p.socketIds[0], '2N2222 Collector (C)');
+          setRole(p.socketIds[1], '2N2222 Base (B)');
+          setRole(p.socketIds[2], '2N2222 Emitter (E)');
+        } else if (p.kind === 'ic555' && p.socketIds.length >= 8) {
+          const pinLabels = ['GND (1)', 'TRIG (2)', 'OUT (3)', 'RST (4)', 'CTRL (5)', 'THR (6)', 'DIS (7)', 'VCC (8)'];
+          p.socketIds.slice(0, 8).forEach((sid, idx) => setRole(sid, `NE555 ${pinLabels[idx]}`));
         }
       });
     }
@@ -2454,7 +4230,10 @@ export function Workbench3DCanvas({
         secondary: `Restart ${boardShort} Sketch`,
         dotColor: '#EF4444',
       };
-    } else if (workbenchMode === 'build' && hoverTarget.studentWireId) {
+    } else if (
+      (workbenchMode === 'build' || workbenchMode === 'robotics') &&
+      hoverTarget.studentWireId
+    ) {
       const wire = studentWires.find((w) => w.id === hoverTarget.studentWireId);
       if (wire) {
         floatingPill = {
@@ -2483,12 +4262,12 @@ export function Workbench3DCanvas({
     } else if (hoverTarget.socketId) {
       const sid = hoverTarget.socketId;
       const wireHint =
-        workbenchMode === 'build'
+        workbenchMode === 'build' || (workbenchMode === 'robotics' && !roboticsDriveMode)
           ? pendingWireStartSocketId
             ? 'Click to connect wire'
             : buildTool === 'wire'
               ? 'Click to start wire'
-              : null
+              : 'Click to wire'
           : null;
 
       if (sid.startsWith('uno:')) {
@@ -2510,7 +4289,12 @@ export function Workbench3DCanvas({
         floatingPill = {
           primary: formatSocketShortLabel(sid),
           secondary: wireHint ? `${role} · ${wireHint}` : role,
-          dotColor: sid.endsWith(':vcc') ? '#DC2626' : sid.endsWith(':gnd') ? '#64748B' : '#F59E0B',
+          dotColor:
+            sid.endsWith(':vcc') || sid.endsWith(':pos')
+              ? '#DC2626'
+              : sid.endsWith(':gnd') || sid.endsWith(':neg')
+                ? '#64748B'
+                : '#F59E0B',
         };
       } else if (sid.startsWith('bb:')) {
         const parts = sid.split(':');
@@ -2596,22 +4380,22 @@ export function Workbench3DCanvas({
 
   const containerW = mountRef.current?.clientWidth ?? 900;
   const tooltipLeft = hoverTarget
-    ? Math.max(12, Math.min(containerW - 260, hoverTarget.x + 14))
+    ? Math.max(12, Math.min(Math.max(12, containerW - 220), hoverTarget.x + 14))
     : 0;
   const tooltipTop = hoverTarget ? Math.max(54, hoverTarget.y - 36) : 0;
 
   return (
     <div
-      className="relative w-full h-full min-h-[340px] bg-[#141E26] overflow-hidden select-none"
+      className="relative w-full h-full min-h-[300px] lg:min-h-[340px] bg-[#141E26] overflow-hidden select-none"
       onDragOver={handleCanvasDragOver}
       onDragLeave={clearDragOverlay}
       onDrop={handleCanvasDrop}
     >
-      <div ref={mountRef} className="w-full h-full" />
+      <div ref={mountRef} className="w-full h-full touch-none" />
 
       {dragPreview && (
         <div
-          className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-[6px] bg-[#0F172A] border text-[11px] font-mono font-semibold shadow-md ${
+          className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] truncate px-3 py-1 rounded-[6px] bg-[#0F172A] border text-[11px] font-mono font-semibold shadow-md ${
             dragPreview.blocked
               ? 'border-[#EF4444] text-[#FCA5A5]'
               : 'border-[#38BDF8] text-[#7DD3FC]'
@@ -2623,7 +4407,7 @@ export function Workbench3DCanvas({
 
       {floatingPill && hoverTarget && (
         <div
-          className="pointer-events-none absolute z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#0B121D] border border-[#38BDF8]/55 text-[11px] font-mono text-white shadow-md whitespace-nowrap"
+          className="pointer-events-none absolute z-30 inline-flex items-center gap-1.5 max-w-[calc(100vw-24px)] px-2.5 py-1 rounded-[6px] bg-[#0B121D] border border-[#38BDF8]/55 text-[11px] font-mono text-white shadow-md whitespace-nowrap"
           style={{ left: tooltipLeft, top: tooltipTop }}
         >
           <span
@@ -2631,9 +4415,9 @@ export function Workbench3DCanvas({
             style={{ backgroundColor: floatingPill.dotColor }}
             aria-hidden="true"
           />
-          <span className="font-bold text-[#E2E8F0]">{floatingPill.primary}</span>
-          <span className="text-[#64748B]">•</span>
-          <span className="text-[#7DD3FC]">{floatingPill.secondary}</span>
+          <span className="font-bold text-[#E2E8F0] shrink-0">{floatingPill.primary}</span>
+          <span className="text-[#64748B] shrink-0">•</span>
+          <span className="text-[#7DD3FC] truncate">{floatingPill.secondary}</span>
         </div>
       )}
 
@@ -2696,6 +4480,11 @@ export function Workbench3DCanvas({
         isRunningRef={isRunningRef}
         savedCircuitName={savedCircuitName}
         hasUnsavedChanges={hasUnsavedChanges}
+        autosaveAvailable={autosaveAvailable}
+        autosaveName={autosaveName}
+        onLoadAutosave={onLoadAutosave}
+        showBoard={showBoard}
+        showBreadboard={showBreadboard}
         manualPinStates={manualPinStates}
         onManualPinChange={onManualPinChange}
         onSaveCircuit={onSaveCircuit}
@@ -2711,6 +4500,7 @@ export function Workbench3DCanvas({
         }}
         onToggleAllKit={onToggleAllKit}
         onResetCamera={() => sceneHandleRef.current?.triggerCameraReset()}
+        onCameraPreset={(preset) => sceneHandleRef.current?.triggerCameraPreset(preset)}
         onReconnectAllWires={onReconnectAllWires}
         onQuickAddCustomPart={handleQuickAddCustomPart}
         onRemoveCustomPart={onRemoveCustomPart}
@@ -2725,7 +4515,26 @@ export function Workbench3DCanvas({
           activeDragPayloadRef.current = payload;
           if (!payload) clearDragOverlay();
         }}
+        xrayMode={xrayMode}
+        onToggleXRayMode={onToggleXRayMode}
+        showPinLabels={showPinLabels}
+        onTogglePinLabels={onTogglePinLabels}
+        roboticsDriveMode={roboticsDriveMode}
+        onToggleRoboticsDriveMode={onToggleRoboticsDriveMode}
+        sonarConeVisible={sonarConeVisible}
+        onToggleSonarCone={onToggleSonarCone}
+        onSpawnUnwiredRoverKit={onSpawnUnwiredRoverKit}
+        onSpawnStarterRover={onSpawnStarterRover}
+        onLoadRobotPreset={onLoadRobotPreset}
+        onResetRover={onResetRover}
+        roboticsTelemetry={roboticsTelemetry}
+        extraSensors={extraSensors}
+        onExtraSensorsChange={onExtraSensorsChange}
       />
+
+      {workbenchMode === 'build' && onApplyAutoFix && (
+        <MagicSmokeOverlay badges={faultBadges} onApplyAutoFix={onApplyAutoFix} />
+      )}
 
       {contextLost && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#141E26] text-[#E2E8F0] p-4 text-center">

@@ -42,7 +42,14 @@ interface SchematicNode {
     | 'lcd1602'
     | 'oled'
     | 'sevenseg'
-    | 'dcmotor';
+    | 'dcmotor'
+    | 'power'
+    | 'bulb'
+    | 'capacitor'
+    | 'diode'
+    | 'transistor'
+    | 'ic555'
+    | 'multimeter';
   accent: string;
   pins: Array<{ name: string; targetPin: string; color: string }>;
 }
@@ -459,6 +466,106 @@ function buildSchematicNodes(
           { name: 'DIR', targetPin: b?.kind === 'dcmotor' && b.dirPin !== null ? `D${b.dirPin}` : 'NC', color: '#EC4899' },
           { name: 'PWM', targetPin: b?.kind === 'dcmotor' && b.pwmPin ? (b.pwmPin === '5V' ? '5V' : `D${b.pwmPin}`) : 'NC', color: '#F59E0B' },
           { name: 'GND', targetPin: b?.kind === 'dcmotor' && b.grounded ? 'GND' : 'NC', color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'battery9v' || p.kind === 'battery_aa' || p.kind === 'psu') {
+      const volts = p.kind === 'battery9v' ? '9V' : p.kind === 'battery_aa' ? '3V' : `${p.psuVoltage ?? 5}V`;
+      nodes.push({
+        id: p.id,
+        label: p.kind === 'battery9v' ? '9V Battery' : p.kind === 'battery_aa' ? '3V AA Battery Pack' : `DC Power Supply (${volts})`,
+        sublabel: `${volts} DC Source`,
+        symbol: 'power',
+        accent: '#DC2626',
+        pins: [
+          { name: '(+) POS', targetPin: volts, color: '#DC2626' },
+          { name: '(-) NEG', targetPin: 'GND', color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'bulb') {
+      nodes.push({
+        id: p.id,
+        label: 'Incandescent Bulb',
+        sublabel: b?.kind === 'bulb' && b.energized ? `${b.voltage.toFixed(1)}V ON` : 'Lamp Load',
+        symbol: 'bulb',
+        accent: '#F59E0B',
+        pins: [
+          { name: 'TERM A', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#F59E0B' },
+          { name: 'TERM B', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'toggleswitch') {
+      nodes.push({
+        id: p.id,
+        label: 'SPDT Toggle Switch',
+        sublabel: b?.kind === 'toggleswitch' && b.closed ? 'ON (COM→NO)' : 'OFF (COM→NC)',
+        symbol: 'slideswitch',
+        accent: '#06B6D4',
+        pins: [
+          { name: 'NC', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#94A3B8' },
+          { name: 'COM', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#06B6D4' },
+          { name: 'NO', targetPin: formatSocketShortLabel(p.socketIds[2] ?? ''), color: '#22C55E' },
+        ],
+      });
+    } else if (p.kind === 'capacitor') {
+      nodes.push({
+        id: p.id,
+        label: `${p.capacitorUf ?? 100}µF Capacitor`,
+        sublabel: loc,
+        symbol: 'capacitor',
+        accent: '#3B82F6',
+        pins: [
+          { name: '(+) ANODE', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#DC2626' },
+          { name: '(-) CATH', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'diode') {
+      nodes.push({
+        id: p.id,
+        label: '1N4007 Diode',
+        sublabel: loc,
+        symbol: 'diode',
+        accent: '#94A3B8',
+        pins: [
+          { name: 'ANODE', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#F59E0B' },
+          { name: 'CATHODE', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#94A3B8' },
+        ],
+      });
+    } else if (p.kind === 'transistor') {
+      nodes.push({
+        id: p.id,
+        label: '2N2222 NPN Transistor',
+        sublabel: loc,
+        symbol: 'transistor',
+        accent: '#10B981',
+        pins: [
+          { name: 'COLLECTOR', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#F59E0B' },
+          { name: 'BASE', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#38BDF8' },
+          { name: 'EMITTER', targetPin: formatSocketShortLabel(p.socketIds[2] ?? ''), color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'ic555') {
+      nodes.push({
+        id: p.id,
+        label: 'NE555 Timer IC',
+        sublabel: loc,
+        symbol: 'ic555',
+        accent: '#A855F7',
+        pins: [
+          { name: 'PIN 8 VCC', targetPin: b?.kind === 'ic555' && b.powered ? '5V' : 'NC', color: '#DC2626' },
+          { name: 'PIN 3 OUT', targetPin: 'PULSE', color: '#A855F7' },
+          { name: 'PIN 1 GND', targetPin: b?.kind === 'ic555' && b.grounded ? 'GND' : 'NC', color: '#475569' },
+        ],
+      });
+    } else if (p.kind === 'multimeter') {
+      nodes.push({
+        id: p.id,
+        label: 'Digital Multimeter',
+        sublabel: b?.kind === 'multimeter' && b.connected ? `${b.voltage.toFixed(2)}V DC` : 'Voltmeter',
+        symbol: 'multimeter',
+        accent: '#F59E0B',
+        pins: [
+          { name: 'RED (+)', targetPin: formatSocketShortLabel(p.socketIds[0] ?? ''), color: '#DC2626' },
+          { name: 'BLK (-)', targetPin: formatSocketShortLabel(p.socketIds[1] ?? ''), color: '#475569' },
         ],
       });
     }

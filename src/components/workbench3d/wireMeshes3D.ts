@@ -12,6 +12,9 @@ export interface WireMeshHandle {
   spec: WireNetSpec;
   group: THREE.Group;
   hitMesh: THREE.Mesh;
+  curve: THREE.CurvePath<THREE.Vector3>;
+  totalLength: number;
+  setXRayMode: (enabled: boolean) => void;
   updateVisualState: (params: {
     hovered: boolean;
     disconnected: boolean;
@@ -266,11 +269,22 @@ export function buildManhattanWireMesh(
   wireInner.add(hitMesh);
 
   let liftProgress = 0;
+  let xrayActive = false;
 
   return {
     spec,
     group,
     hitMesh,
+    curve: hitCurve,
+    totalLength: totalLen,
+    setXRayMode: (enabled: boolean) => {
+      if (xrayActive === enabled) return;
+      xrayActive = enabled;
+      insulationMat.transparent = enabled;
+      insulationMat.opacity = enabled ? 0.24 : 1.0;
+      insulationMat.depthWrite = !enabled;
+      insulationMat.needsUpdate = true;
+    },
     updateVisualState: ({ hovered, disconnected, delta }) => {
       const targetLift = disconnected ? 1 : 0;
       liftProgress = THREE.MathUtils.damp(liftProgress, targetLift, 14, delta);
@@ -290,5 +304,73 @@ export function buildManhattanWireMesh(
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
+  };
+}
+
+/**
+ * Builds a smooth Catmull-Rom jumper wire directly in chassis-local coordinates so that
+ * when switching to Robotics Drive / Arena Mode, all wires parent rigidly to the robot chassis
+ * with zero lag or world-space desynchronization.
+ */
+export function buildChassisLocalWireMesh(params: {
+  fromLocal: THREE.Vector3;
+  toLocal: THREE.Vector3;
+  color: string;
+  archHeight?: number;
+  xrayMode?: boolean;
+}): { group: THREE.Group; curve: THREE.CatmullRomCurve3; setXRayMode: (enabled: boolean) => void; dispose: () => void } {
+  const disposables: { dispose: () => void }[] = [];
+  const track = <T extends { dispose: () => void }>(res: T): T => {
+    disposables.push(res);
+    return res;
+  };
+
+  const arch = params.archHeight ?? 0.52;
+  const p0 = params.fromLocal.clone();
+  const p3 = params.toLocal.clone();
+  const liftY = Math.max(p0.y, p3.y) + arch;
+  const p1 = p0.clone().lerp(p3, 0.22);
+  p1.y = liftY;
+  const p2 = p0.clone().lerp(p3, 0.78);
+  p2.y = liftY;
+
+  const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
+  const geo = track(new THREE.TubeGeometry(curve, 24, WIRE_RADIUS * 0.92, 10, false));
+  const mat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(params.color),
+      roughness: 0.34,
+      metalness: 0.04,
+      clearcoat: 0.5,
+      transparent: Boolean(params.xrayMode),
+      opacity: params.xrayMode ? 0.24 : 1.0,
+      depthWrite: !params.xrayMode,
+    }),
+  );
+
+  const group = new THREE.Group();
+  const wireMesh = new THREE.Mesh(geo, mat);
+  wireMesh.castShadow = true;
+  group.add(wireMesh);
+
+  // Compact DuPont connector collars at both chassis-local ends
+  const bootGeo = track(new THREE.BoxGeometry(0.13, 0.22, 0.13));
+  const bootMat = track(new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.6 }));
+  [p0, p3].forEach((pt) => {
+    const boot = new THREE.Mesh(bootGeo, bootMat);
+    boot.position.set(pt.x, pt.y + 0.08, pt.z);
+    group.add(boot);
+  });
+
+  return {
+    group,
+    curve,
+    setXRayMode: (enabled: boolean) => {
+      mat.transparent = enabled;
+      mat.opacity = enabled ? 0.24 : 1.0;
+      mat.depthWrite = !enabled;
+      mat.needsUpdate = true;
+    },
+    dispose: () => disposables.forEach((d) => d.dispose()),
   };
 }

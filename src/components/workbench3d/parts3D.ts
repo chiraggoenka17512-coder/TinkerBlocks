@@ -663,30 +663,54 @@ export function createPushbutton3D(params: {
   body.receiveShadow = true;
   group.add(body);
 
-  const bezel = new THREE.Mesh(track(new THREE.BoxGeometry(0.88, 0.05, 0.88)), silverMat);
+  const chromeMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xdbe3ec,
+      metalness: 0.9,
+      roughness: 0.24,
+      envMapIntensity: 1.1,
+    }),
+  );
+  const bezel = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.055, 0.92)), chromeMat);
   bezel.position.set(cx, baseY + 0.42, cz);
   bezel.castShadow = true;
   group.add(bezel);
 
-  // Four tiny brass corner rivet bosses on tactile switch plate
-  const rivetGeo = track(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 10));
-  [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]].forEach(([rx, rz]) => {
+  // Stamped steel retaining side crimps hugging the tactile housing
+  const crimpGeo = track(new THREE.BoxGeometry(0.05, 0.26, 0.24));
+  [-0.48, 0.48].forEach((ox) => {
+    const cr = new THREE.Mesh(crimpGeo, chromeMat);
+    cr.position.set(cx + ox, baseY + 0.3, cz);
+    group.add(cr);
+  });
+
+  // Four molded black melt-rivet corner bosses on tactile switch plate
+  const rivetGeo = track(new THREE.CylinderGeometry(0.048, 0.052, 0.036, 12));
+  [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]].forEach(([rx, rz]) => {
     const r = new THREE.Mesh(rivetGeo, bodyMat);
-    r.position.set(cx + rx, baseY + 0.45, cz + rz);
+    r.position.set(cx + rx, baseY + 0.455, cz + rz);
     group.add(r);
   });
+
+  // Recessed guide collar around tactile plunger
+  const guideCollar = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.35, 0.37, 0.04, 24)),
+    chromeMat,
+  );
+  guideCollar.position.set(cx, baseY + 0.46, cz);
+  group.add(guideCollar);
 
   const capMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0x14181d,
       emissive: 0x000000,
-      roughness: 0.34,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.2,
+      roughness: 0.3,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.18,
     }),
   );
-  const capMesh = new THREE.Mesh(track(new THREE.CylinderGeometry(0.29, 0.31, 0.22, 24)), capMat);
-  capMesh.position.set(cx, baseY + 0.52, cz);
+  const capMesh = new THREE.Mesh(track(new THREE.CylinderGeometry(0.27, 0.31, 0.23, 24)), capMat);
+  capMesh.position.set(cx, baseY + 0.54, cz);
   capMesh.castShadow = true;
   capMesh.receiveShadow = true;
   group.add(capMesh);
@@ -1194,26 +1218,42 @@ export function createBuzzer3D(params: {
       clearcoatRoughness: 0.22,
     }),
   );
-  const body = new THREE.Mesh(track(new THREE.CylinderGeometry(0.41, 0.41, 0.42, 24)), bodyMat);
-  body.position.set(cx, baseY + 0.21, cz);
+  // Exposed tinned leads entering breadboard sockets beneath the buzzer cylinder
+  const leadMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.9, roughness: 0.2 }),
+  );
+  const pinGeo = track(new THREE.CylinderGeometry(0.022, 0.018, 0.14, 12));
+  coords.forEach((p) => {
+    const pin = new THREE.Mesh(pinGeo, leadMat);
+    pin.position.set(p.x, baseY + 0.02, p.z);
+    group.add(pin);
+  });
+
+  // Molded ABS base lip + main cylindrical resonator body
+  const baseLip = new THREE.Mesh(track(new THREE.CylinderGeometry(0.44, 0.45, 0.06, 28)), bodyMat);
+  baseLip.position.set(cx, baseY + 0.06, cz);
+  group.add(baseLip);
+
+  const body = new THREE.Mesh(track(new THREE.CylinderGeometry(0.41, 0.42, 0.4, 28)), bodyMat);
+  body.position.set(cx, baseY + 0.24, cz);
   body.castShadow = true;
   body.receiveShadow = true;
   group.add(body);
 
-  // Subtle '+' polarity dot above the positive leg
-  const plusDot = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12)),
-    track(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })),
-  );
-  plusDot.position.set(coords[0].x, baseY + 0.425, coords[0].z);
-  group.add(plusDot);
+  // Subtle embossed '+' polarity cross above the positive leg
+  const plusMat = track(new THREE.MeshStandardMaterial({ color: 0xf87171, roughness: 0.35 }));
+  const plusBarH = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.015, 0.028)), plusMat);
+  plusBarH.position.set(coords[0].x, baseY + 0.448, coords[0].z);
+  const plusBarV = new THREE.Mesh(track(new THREE.BoxGeometry(0.028, 0.015, 0.11)), plusMat);
+  plusBarV.position.set(coords[0].x, baseY + 0.448, coords[0].z);
+  group.add(plusBarH, plusBarV);
 
-  // Recessed acoustic aperture ring revealing brass piezo disc
+  // Anodized chrome acoustic aperture collar revealing recessed brass piezo disc
   const apertureRim = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.16, 0.028, 12, 24)).rotateX(Math.PI / 2),
-    track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 })),
+    track(new THREE.TorusGeometry(0.165, 0.026, 12, 28)).rotateX(Math.PI / 2),
+    leadMat,
   );
-  apertureRim.position.set(cx, baseY + 0.425, cz);
+  apertureRim.position.set(cx, baseY + 0.445, cz);
   group.add(apertureRim);
 
   const ringMat = track(
@@ -1221,12 +1261,12 @@ export function createBuzzer3D(params: {
       color: 0xd4af37,
       emissive: 0x8b5cf6,
       emissiveIntensity: 0,
-      metalness: 0.85,
-      roughness: 0.22,
+      metalness: 0.88,
+      roughness: 0.2,
     }),
   );
-  const disc = new THREE.Mesh(track(new THREE.CylinderGeometry(0.145, 0.145, 0.02, 20)), ringMat);
-  disc.position.set(cx, baseY + 0.416, cz);
+  const disc = new THREE.Mesh(track(new THREE.CylinderGeometry(0.145, 0.145, 0.02, 22)), ringMat);
+  disc.position.set(cx, baseY + 0.435, cz);
   group.add(disc);
 
   const labelHitMesh = new THREE.Mesh(

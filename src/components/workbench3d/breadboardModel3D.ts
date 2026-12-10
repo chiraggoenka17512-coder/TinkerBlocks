@@ -282,6 +282,20 @@ export function createBreadboardModel3D(
   bodyMesh.receiveShadow = true;
   bbGroup.add(bodyMesh);
 
+  // Authentic molded ABS side interlock dovetail tabs on breadboard perimeter
+  const tabGeoZ = track(new THREE.BoxGeometry(0.46, BB_TOP_Y * 0.72, 0.14));
+  [-bbWidth * 0.26, bbWidth * 0.26].forEach((tx) => {
+    const tab = new THREE.Mesh(tabGeoZ, sideMat);
+    tab.position.set(tx, BB_TOP_Y * 0.42, -BB_D / 2 - 0.06);
+    tab.castShadow = true;
+    bbGroup.add(tab);
+  });
+  const tabGeoX = track(new THREE.BoxGeometry(0.14, BB_TOP_Y * 0.72, 0.46));
+  const endTab = new THREE.Mesh(tabGeoX, sideMat);
+  endTab.position.set(bbWidth / 2 + 0.06, BB_TOP_Y * 0.42, 0);
+  endTab.castShadow = true;
+  bbGroup.add(endTab);
+
   // Subtle recessed matte center DIP channel strip for real depth
   const ravineGeo = track(new THREE.BoxGeometry(bbWidth - 0.68, 0.025, 0.34));
   const ravineMat = track(
