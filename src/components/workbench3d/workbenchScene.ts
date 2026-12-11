@@ -299,16 +299,16 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   const bgCtx = bgCanvas.getContext('2d');
   if (bgCtx) {
     const grad = bgCtx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#1D272E');
-    grad.addColorStop(0.55, '#28363F');
-    grad.addColorStop(1, '#30404A');
+    grad.addColorStop(0, '#26343D');
+    grad.addColorStop(0.55, '#32434E');
+    grad.addColorStop(1, '#3C4F5C');
     bgCtx.fillStyle = grad;
     bgCtx.fillRect(0, 0, 2, 256);
   }
   const bgTex = new THREE.CanvasTexture(bgCanvas);
   bgTex.colorSpace = THREE.SRGBColorSpace;
   scene.background = bgTex;
-  scene.fog = new THREE.Fog('#28363F', 52, 130);
+  scene.fog = new THREE.Fog('#32434E', 52, 130);
 
   // Subtle Studio Softbox PMREM Environment (low intensity so plastics stay matte, not glossy)
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -319,7 +319,7 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   pmremGenerator.dispose();
 
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.14;
+  scene.environmentIntensity = 0.26;
 
   const disposables: { dispose: () => void }[] = [envRT];
   const track = <T extends { dispose: () => void }>(res: T): T => {
@@ -376,10 +376,10 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   }
 
   // Soft Even Matte Studio Lighting Rig (High Hemisphere Fill + Gentle Key -> zero glossy glare)
-  const hemiLight = new THREE.HemisphereLight(0xf1f5f9, 0x475569, 1.12);
+  const hemiLight = new THREE.HemisphereLight(0xf1f5f9, 0x475569, 1.38);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.86);
+  const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.05);
   keyLight.position.set(8.4, 15.0, 8.6);
   keyLight.castShadow = !isSoftwareGl;
   keyLight.shadow.mapSize.width = 2048;
