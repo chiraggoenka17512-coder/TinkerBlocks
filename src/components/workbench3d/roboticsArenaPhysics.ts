@@ -59,20 +59,20 @@ function createArenaFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
 
-  // Matte dark graphite-slate robotics test arena mat (zero glare/bloom washout!)
-  ctx.fillStyle = '#182430';
+  // Calm matte cool-slate robotics test arena mat
+  ctx.fillStyle = '#3a4957';
   ctx.fillRect(0, 0, size, size);
 
   // Fine anti-slip rubber micro-grain
   for (let i = 0; i < 9000; i++) {
     const x = (i * 197) % size;
     const y = (i * 353) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.015)' : 'rgba(0,0,0,0.06)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.014)' : 'rgba(0,0,0,0.045)';
     ctx.fillRect(x, y, 2, 2);
   }
 
   // 10cm minor calibration grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.09)';
   ctx.lineWidth = 1.5;
   for (let i = 0; i <= size; i += 64) {
     ctx.beginPath();
@@ -85,9 +85,9 @@ function createArenaFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // 50cm major cyan-teal competition grid
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
-  ctx.lineWidth = 2.5;
+  // 50cm major calibration grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 2.2;
   for (let i = 0; i <= size; i += 256) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -100,7 +100,7 @@ function createArenaFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
   }
 
   // Precision crosshairs at major intersections
-  ctx.strokeStyle = 'rgba(45, 212, 191, 0.42)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
   ctx.lineWidth = 2;
   for (let x = 256; x < size; x += 256) {
     for (let y = 256; y < size; y += 256) {
@@ -155,9 +155,9 @@ export async function createRoboticsArena3D(
     track(
       new THREE.MeshStandardMaterial({
         map: floorTex,
-        roughness: 0.9,
-        metalness: 0.03,
-        envMapIntensity: 0.24,
+        roughness: 0.96,
+        metalness: 0.01,
+        envMapIntensity: 0.1,
       }),
     ),
   );
@@ -189,12 +189,12 @@ export async function createRoboticsArena3D(
     floorBody,
   );
 
-  // 2. Arena Perimeter Bumper Walls (visual + Rapier static colliders)
+  // 2. Arena Perimeter Bumper Walls (visual + Rapier static colliders — zero coplanar faces!)
   const wallMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.52, metalness: 0.18 }),
+    new THREE.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.62, metalness: 0.12 }),
   );
   const wallStripMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0x4b7d9a, roughness: 0.48, metalness: 0.14 }),
   );
   const wallSpecs: Array<{ x: number; z: number; hx: number; hz: number }> = [
     { x: 0, z: -ARENA_HALF, hx: ARENA_HALF, hz: 0.35 },
@@ -203,26 +203,29 @@ export async function createRoboticsArena3D(
     { x: ARENA_HALF, z: 0, hx: 0.35, hz: ARENA_HALF },
   ];
   for (const ws of wallSpecs) {
+    // Non-overlapping base wall (y = 0..1.34) + separate top rail cap (y = 1.34..1.50)
     const wMesh = new THREE.Mesh(
-      track(new THREE.BoxGeometry(ws.hx * 2, 1.5, ws.hz * 2)),
+      track(new THREE.BoxGeometry(ws.hx * 2, 1.34, ws.hz * 2)),
       wallMat,
     );
-    wMesh.position.set(ws.x, 0.75, ws.z);
+    wMesh.position.set(ws.x, 0.67, ws.z);
     wMesh.castShadow = true;
     wMesh.receiveShadow = true;
     group.add(wMesh);
 
     const stripe = new THREE.Mesh(
-      track(new THREE.BoxGeometry(ws.hx * 2 + 0.02, 0.16, ws.hz * 2 + 0.02)),
+      track(new THREE.BoxGeometry(ws.hx * 2 + 0.04, 0.16, ws.hz * 2 + 0.04)),
       wallStripMat,
     );
     stripe.position.set(ws.x, 1.42, ws.z);
+    stripe.castShadow = true;
+    stripe.receiveShadow = true;
     group.add(stripe);
 
     const wb = world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(ws.x, 0.75, ws.z),
+      RAPIER.RigidBodyDesc.fixed().setTranslation(ws.x, 1.5, ws.z),
     );
-    world.createCollider(RAPIER.ColliderDesc.cuboid(ws.hx, 0.75, ws.hz), wb);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(ws.hx, 1.5, ws.hz), wb);
   }
 
   // 3. Dynamic Chassis + Left/Right Wheel Rigid Bodies + Rapier Revolute Joints
@@ -231,20 +234,23 @@ export async function createRoboticsArena3D(
   const chassisBody = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(CHASSIS_START_POS.x, CHASSIS_START_POS.y, CHASSIS_START_POS.z)
-      .setLinearDamping(0.42)
-      .setAngularDamping(0.32),
+      .enabledTranslations(true, false, true)
+      .enabledRotations(false, true, false)
+      .setLinearDamping(0.48)
+      .setAngularDamping(0.36),
   );
-  // Chassis deck collider + low-friction front caster ball collider
+  // Chassis deck collider covering full front-bumper to rear-battery footprint + flush caster ball
   const chassisCollider = world.createCollider(
-    RAPIER.ColliderDesc.cuboid(1.42, 0.28, 2.15)
-      .setTranslation(0, 0.18, 0)
-      .setDensity(1.8)
-      .setFriction(0.25),
+    RAPIER.ColliderDesc.cuboid(1.36, 0.28, 2.95)
+      .setTranslation(0, 0.14, 0.28)
+      .setDensity(2.2)
+      .setFriction(0.22)
+      .setRestitution(0.0),
     chassisBody,
   );
   const casterCollider = world.createCollider(
     RAPIER.ColliderDesc.ball(0.28)
-      .setTranslation(0, -0.62, -1.85)
+      .setTranslation(0, -0.64, -1.85)
       .setFriction(0.02)
       .setRestitution(0.0),
     chassisBody,
@@ -316,7 +322,7 @@ export async function createRoboticsArena3D(
     rightWheelCollider.handle,
   ]);
 
-  // 4. Movable Arena Obstacles & Draggable "Virtual Hand / Box" Prop
+  // 4. Movable Arena Obstacles & Draggable "Virtual Hand / Box" Prop (calm matte hues, ZERO Z-fighting!)
   const initialPropSpecs = [
     {
       id: 'virtual-hand-box',
@@ -326,7 +332,7 @@ export async function createRoboticsArena3D(
       hx: 1.05,
       hy: 1.1,
       hz: 0.65,
-      color: 0xf97316,
+      color: 0xc97b4b,
       isVirtualHand: true,
     },
     {
@@ -337,7 +343,7 @@ export async function createRoboticsArena3D(
       hx: 1.4,
       hy: 0.95,
       hz: 0.95,
-      color: 0x0284c7,
+      color: 0x4682a4,
     },
     {
       id: 'obstacle-wall-right',
@@ -347,7 +353,7 @@ export async function createRoboticsArena3D(
       hx: 1.1,
       hy: 0.95,
       hz: 1.65,
-      color: 0x16a34a,
+      color: 0x4d8b6b,
     },
     {
       id: 'obstacle-pillar-far',
@@ -357,32 +363,40 @@ export async function createRoboticsArena3D(
       hx: 2.1,
       hy: 1.05,
       hz: 0.75,
-      color: 0x7c3aed,
+      color: 0x75669a,
     },
   ];
 
   const props: ArenaObstacleProp[] = [];
   const draggablePropMeshes: THREE.Mesh[] = [];
+  const blockCapMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.12 }),
+  );
 
   for (const spec of initialPropSpecs) {
+    const capH = 0.14;
+    const bodyH = spec.hy * 2 - capH;
     const mat = track(
       new THREE.MeshStandardMaterial({
         color: spec.color,
-        roughness: 0.58,
-        metalness: 0.08,
-        envMapIntensity: 0.45,
+        roughness: 0.86,
+        metalness: 0.01,
+        envMapIntensity: 0.12,
       }),
     );
-    const mesh = new THREE.Mesh(
-      track(new THREE.BoxGeometry(spec.hx * 2, spec.hy * 2, spec.hz * 2)),
-      mat,
-    );
-    // Add crisp dark chamfer top cap stripe so obstacles read cleanly in 3D space
+    // Main colored block body shifted down by capH/2 so its top stops strictly BELOW the dark cap (zero coplanar Z-fighting!)
+    const bodyGeo = track(new THREE.BoxGeometry(spec.hx * 2, bodyH, spec.hz * 2));
+    bodyGeo.translate(0, -capH / 2, 0);
+    const mesh = new THREE.Mesh(bodyGeo, mat);
+
+    // Separate non-overlapping beveled dark top cap resting cleanly on top of the colored body
     const capMesh = new THREE.Mesh(
-      track(new THREE.BoxGeometry(spec.hx * 2 + 0.03, 0.14, spec.hz * 2 + 0.03)),
-      track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.15 })),
+      track(new THREE.BoxGeometry(spec.hx * 2 + 0.04, capH, spec.hz * 2 + 0.04)),
+      blockCapMat,
     );
-    capMesh.position.y = spec.hy - 0.07;
+    capMesh.position.y = spec.hy - capH / 2;
+    capMesh.castShadow = true;
+    capMesh.receiveShadow = true;
     mesh.add(capMesh);
 
     mesh.position.set(spec.x, spec.hy, spec.z);
@@ -596,13 +610,13 @@ export async function createRoboticsArena3D(
         rightWheelBody.wakeUp();
 
         // Crisp differential yaw assist so counter-rotating wheels pivot decisively (~125°/s)
-        // without lateral rubber tire scrub stalling the turn and clipping wheels into blocks!
+        // while keeping chassis strictly planted flat on the arena floor (zero pitch/roll/lift!)
         const rpmDiff = rightMotorRpm - leftMotorRpm;
         if (Math.abs(rpmDiff) > 12) {
           const targetYawRate = THREE.MathUtils.clamp((rpmDiff / 330) * 2.35, -2.55, 2.55);
           const curAng = chassisBody.angvel();
           const blendedYaw = THREE.MathUtils.lerp(curAng.y, targetYawRate, Math.min(1, clampedDt * 9.5));
-          chassisBody.setAngvel({ x: curAng.x * 0.8, y: blendedYaw, z: curAng.z * 0.8 }, true);
+          chassisBody.setAngvel({ x: 0, y: blendedYaw, z: 0 }, true);
         }
       }
 

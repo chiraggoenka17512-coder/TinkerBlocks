@@ -1,4 +1,9 @@
-import { BOARD_PROFILES, type BoardId } from '../../arduino/types';
+import {
+  BOARD_PROFILES,
+  type BoardId,
+  type ProgramAst,
+  type StatementNode,
+} from '../../arduino/types';
 import {
   createStarterRoverPreset,
   createUnwiredRoverKitPreset,
@@ -266,6 +271,106 @@ export function buildRoverAvoidanceWorkspaceState(
         },
       ],
     },
+  };
+}
+
+/**
+ * Builds the matching executable ProgramAst for a preset bot so it runs and drives
+ * autonomously immediately — even inside Standalone 3D Studio before opening Blocks Coder!
+ */
+export function buildRoverAvoidanceAst(preset: RobotBoardPreset): ProgramAst {
+  const triggerCm = preset.safeClearCm;
+  const clearCm = preset.safeClearCm + 18;
+
+  const num = (value: number) => ({ kind: 'number' as const, value });
+  const sonar = () => ({ kind: 'ultrasonic' as const, trigPin: 11, echoPin: 12 });
+  const digital = (pin: number, state: 'HIGH' | 'LOW'): StatementNode => ({
+    kind: 'led_digital',
+    pin,
+    state,
+  });
+  const pwm = (pin: number, value: number): StatementNode => ({
+    kind: 'pwm_write',
+    pin,
+    value: num(value),
+  });
+  const wait = (seconds: number): StatementNode => ({
+    kind: 'wait_sec',
+    seconds: num(seconds),
+  });
+
+  const setupStatements: StatementNode[] = [
+    pwm(5, preset.drivePwm),
+    pwm(10, preset.drivePwm),
+  ];
+
+  const avoidBody: StatementNode[] = [
+    pwm(5, preset.turnPwm),
+    pwm(10, preset.turnPwm),
+    digital(6, 'LOW'),
+    digital(7, 'HIGH'),
+    digital(8, 'LOW'),
+    digital(9, 'HIGH'),
+    wait(0.24),
+    digital(6, 'HIGH'),
+    digital(7, 'LOW'),
+    digital(8, 'LOW'),
+    digital(9, 'HIGH'),
+    wait(0.38),
+    {
+      kind: 'while_loop',
+      condition: { kind: 'compare', left: sonar(), op: 'LT', right: num(clearCm) },
+      body: [
+        digital(6, 'HIGH'),
+        digital(7, 'LOW'),
+        digital(8, 'LOW'),
+        digital(9, 'HIGH'),
+        wait(0.05),
+      ],
+    },
+    wait(0.18),
+    pwm(5, preset.drivePwm),
+    pwm(10, preset.drivePwm),
+  ];
+
+  const driveForwardBody: StatementNode[] = [
+    digital(6, 'HIGH'),
+    digital(7, 'LOW'),
+    digital(8, 'HIGH'),
+    digital(9, 'LOW'),
+    wait(0.03),
+  ];
+
+  const loopStatements: StatementNode[] = [
+    {
+      kind: 'if_else',
+      condition: { kind: 'compare', left: sonar(), op: 'LT', right: num(triggerCm) },
+      thenBody: avoidBody,
+      elseBody: driveForwardBody,
+    },
+  ];
+
+  return {
+    setupStatements,
+    loopStatements,
+    functions: {},
+    digitalOutputPins: [6, 7, 8, 9],
+    pwmPins: [5, 10],
+    servoPins: [],
+    buzzerPins: [],
+    buttonPins: [],
+    slideSwitchPins: [],
+    analogPins: [],
+    ldrPins: [],
+    dhtPins: [],
+    sevenSegPins: [],
+    rgbConfigs: [],
+    motorConfigs: [],
+    ultrasonicPairs: [{ trigPin: 11, echoPin: 12 }],
+    usesLcd: false,
+    usesOled: false,
+    variables: [],
+    usesSerial: false,
   };
 }
 

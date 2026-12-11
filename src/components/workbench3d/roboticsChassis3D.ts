@@ -47,49 +47,49 @@ export const CHASSIS_DECK_Y = 0.86;     // lower deck height above floor
 export const CHASSIS_SOCKET_SPECS: Record<ChassisSocketId, ChassisSocketSpec> = {
   mount_arduino_top: {
     id: 'mount_arduino_top',
-    label: 'Top Controller Deck',
+    label: 'Bottom Cutout Controller Bay',
     acceptedKinds: ['arduino'],
-    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.66, 0.24),
+    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y - 0.02, 0.72),
     localRotY: Math.PI / 2,
-    ringRadius: 1.42,
+    ringRadius: 1.32,
   },
   mount_driver: {
     id: 'mount_driver',
     label: 'L298N Driver Bay',
     acceptedKinds: ['l298n'],
-    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.08, -1.12),
+    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.07, -1.46),
     localRotY: 0,
-    ringRadius: 1.05,
+    ringRadius: 0.96,
   },
   mount_battery: {
     id: 'mount_battery',
-    label: 'Battery Bay (7.4V / 9V / AA)',
+    label: 'Rear Battery Bay (7.4V / 9V / AA)',
     acceptedKinds: ['lipo_battery', 'battery9v', 'battery_aa'],
-    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.08, 1.56),
-    localRotY: 0,
-    ringRadius: 1.05,
+    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.07, 2.74),
+    localRotY: Math.PI,
+    ringRadius: 0.96,
   },
   mount_motor_left: {
     id: 'mount_motor_left',
     label: 'Left BO Geared Motor',
     acceptedKinds: ['dcmotor'],
-    localPos: new THREE.Vector3(-1.12, CHASSIS_DECK_Y - 0.34, CHASSIS_AXLE_Z),
+    localPos: new THREE.Vector3(-1.3, CHASSIS_DECK_Y - 0.34, CHASSIS_AXLE_Z),
     localRotY: 0,
-    ringRadius: 0.78,
+    ringRadius: 0.76,
   },
   mount_motor_right: {
     id: 'mount_motor_right',
     label: 'Right BO Geared Motor',
     acceptedKinds: ['dcmotor'],
-    localPos: new THREE.Vector3(1.12, CHASSIS_DECK_Y - 0.34, CHASSIS_AXLE_Z),
+    localPos: new THREE.Vector3(1.3, CHASSIS_DECK_Y - 0.34, CHASSIS_AXLE_Z),
     localRotY: Math.PI,
-    ringRadius: 0.78,
+    ringRadius: 0.76,
   },
   mount_front_ultrasonic: {
     id: 'mount_front_ultrasonic',
     label: 'Front Ultrasonic Bracket',
     acceptedKinds: ['ultrasonic'],
-    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.14, -2.44),
+    localPos: new THREE.Vector3(0, CHASSIS_DECK_Y + 0.14, -2.46),
     localRotY: Math.PI, // transducers face straight forward (-Z)
     ringRadius: 0.85,
   },
@@ -249,23 +249,11 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
   const acrylicEdgeMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0x0f172a,
-      roughness: 0.16,
+      roughness: 0.18,
       metalness: 0.08,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.2,
-    }),
-  );
-  const acrylicUpperMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1e293b,
-      transparent: true,
-      opacity: 0.72,
-      roughness: 0.12,
-      metalness: 0.06,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.3,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.1,
+      envMapIntensity: 0.85,
     }),
   );
   const deckTopMat = track(
@@ -280,10 +268,10 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
   );
   const anodizedTrimMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.28,
-      metalness: 0.72,
-      envMapIntensity: 1.25,
+      color: 0x2d5b7c,
+      roughness: 0.62,
+      metalness: 0.38,
+      envMapIntensity: 0.35,
     }),
   );
   const brushedAlumMat = track(
@@ -324,12 +312,10 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
     }),
   );
   const yellowRimMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfacc15,
-      roughness: 0.28,
-      metalness: 0.08,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.16,
+    new THREE.MeshStandardMaterial({
+      color: 0xc2a246,
+      roughness: 0.78,
+      metalness: 0.02,
     }),
   );
   const graphiteMat = track(
@@ -340,31 +326,50 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
     }),
   );
 
-  // 1. Lower sculpted rover deck (rounded chamfered silhouette + rear wheel wells)
+  // 1. Open-frame sculpted rover deck with a REAL CNC bottom cutout for the controller board
+  //    so the board mounts flush at the bottom with unobstructed pin access and zero deck overlap.
   const deckShape = new THREE.Shape();
-  deckShape.moveTo(-1.18, -2.52);
-  deckShape.quadraticCurveTo(0, -2.72, 1.18, -2.52);
-  deckShape.lineTo(1.74, -1.78);
-  deckShape.lineTo(1.74, -0.14);
-  deckShape.lineTo(1.32, -0.14); // right wheel cutout
-  deckShape.lineTo(1.32, 1.62);
-  deckShape.lineTo(1.64, 1.82);
-  deckShape.lineTo(1.38, 2.38);
-  deckShape.quadraticCurveTo(0, 2.52, -1.38, 2.38);
-  deckShape.lineTo(-1.64, 1.82);
-  deckShape.lineTo(-1.32, 1.62); // left wheel cutout
-  deckShape.lineTo(-1.32, -0.14);
-  deckShape.lineTo(-1.74, -0.14);
-  deckShape.lineTo(-1.74, -1.78);
+  deckShape.moveTo(-1.18, -2.54);
+  deckShape.quadraticCurveTo(0, -2.74, 1.18, -2.54);
+  deckShape.lineTo(1.74, -1.8);
+  deckShape.lineTo(1.74, -0.22);
+  deckShape.lineTo(1.34, -0.22); // right wheel well cutout
+  deckShape.lineTo(1.34, 1.66);
+  deckShape.lineTo(1.62, 1.9);
+  deckShape.lineTo(1.56, 3.1);
+  deckShape.quadraticCurveTo(0, 3.3, -1.56, 3.1);
+  deckShape.lineTo(-1.62, 1.9);
+  deckShape.lineTo(-1.34, 1.66); // left wheel well cutout
+  deckShape.lineTo(-1.34, -0.22);
+  deckShape.lineTo(-1.74, -0.22);
+  deckShape.lineTo(-1.74, -1.8);
   deckShape.closePath();
+
+  // CNC bottom cutout window (x: -0.96..+0.96, z: -0.50..+1.94) so the controller sits inside
+  // the bottom chassis plane and wires attach cleanly from above or below!
+  const cutoutHole = new THREE.Path();
+  const cxW = 0.96;
+  const czFront = -0.5;
+  const czRear = 1.94;
+  const cr = 0.12;
+  cutoutHole.moveTo(-cxW + cr, czFront);
+  cutoutHole.lineTo(cxW - cr, czFront);
+  cutoutHole.quadraticCurveTo(cxW, czFront, cxW, czFront + cr);
+  cutoutHole.lineTo(cxW, czRear - cr);
+  cutoutHole.quadraticCurveTo(cxW, czRear, cxW - cr, czRear);
+  cutoutHole.lineTo(-cxW + cr, czRear);
+  cutoutHole.quadraticCurveTo(-cxW, czRear, -cxW, czRear - cr);
+  cutoutHole.lineTo(-cxW, czFront + cr);
+  cutoutHole.quadraticCurveTo(-cxW, czFront, -cxW + cr, czFront);
+  deckShape.holes.push(cutoutHole);
 
   const deckGeo = track(
     new THREE.ExtrudeGeometry(deckShape, {
       depth: 0.14,
       bevelEnabled: true,
-      bevelThickness: 0.028,
-      bevelSize: 0.028,
-      bevelSegments: 3,
+      bevelThickness: 0.024,
+      bevelSize: 0.024,
+      bevelSegments: 2,
     }),
   );
   deckGeo.rotateX(Math.PI / 2);
@@ -374,84 +379,64 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
   deckMesh.receiveShadow = true;
   root.add(deckMesh);
 
-  // Laser-etched carbon-grid silkscreen plate flush atop the lower deck
-  const deckGraphic = new THREE.Mesh(track(new THREE.PlaneGeometry(2.58, 4.45)), deckTopMat);
-  deckGraphic.rotation.x = -Math.PI / 2;
-  deckGraphic.position.set(0, CHASSIS_DECK_Y + 0.095, -0.05);
-  deckGraphic.receiveShadow = true;
-  root.add(deckGraphic);
+  // Separate laser-etched silkscreen plates ONLY on front L298N bay & rear battery bay
+  // (never covering the open bottom controller cutout!)
+  const frontDeckGraphic = new THREE.Mesh(track(new THREE.PlaneGeometry(2.38, 1.48)), deckTopMat);
+  frontDeckGraphic.rotation.x = -Math.PI / 2;
+  frontDeckGraphic.position.set(0, CHASSIS_DECK_Y + 0.09, -1.44);
+  frontDeckGraphic.receiveShadow = true;
+  const rearDeckGraphic = new THREE.Mesh(track(new THREE.PlaneGeometry(2.34, 0.96)), deckTopMat);
+  rearDeckGraphic.rotation.x = -Math.PI / 2;
+  rearDeckGraphic.position.set(0, CHASSIS_DECK_Y + 0.09, 2.66);
+  rearDeckGraphic.receiveShadow = true;
+  root.add(frontDeckGraphic, rearDeckGraphic);
 
-  // Side anodized aluminum chassis guard rails along left & right front flanks
-  const railGeo = track(new THREE.BoxGeometry(0.08, 0.14, 1.52));
+  // Side anodized aluminum chassis guard & wire-routing rails along left & right flanks
+  const railGeo = track(new THREE.BoxGeometry(0.075, 0.13, 1.56));
   [-1.74, 1.74].forEach((rx) => {
     const rail = new THREE.Mesh(railGeo, anodizedTrimMat);
-    rail.position.set(rx, CHASSIS_DECK_Y + 0.02, -0.96);
+    rail.position.set(rx, CHASSIS_DECK_Y + 0.01, -1.0);
     rail.castShadow = true;
     root.add(rail);
   });
 
-  // 2. Upper Smoked-Acrylic Controller Deck on 6 Knurled Brass Hex M3 Standoffs + Phillips Screws
-  const upperShape = new THREE.Shape();
-  const uw = 1.48;
-  const ud = 1.72;
-  const ur = 0.24;
-  upperShape.moveTo(-uw + ur, -ud);
-  upperShape.lineTo(uw - ur, -ud);
-  upperShape.quadraticCurveTo(uw, -ud, uw, -ud + ur);
-  upperShape.lineTo(uw, ud - ur);
-  upperShape.quadraticCurveTo(uw, ud, uw - ur, ud);
-  upperShape.lineTo(-uw + ur, ud);
-  upperShape.quadraticCurveTo(-uw, ud, -uw, ud - ur);
-  upperShape.lineTo(-uw, -ud + ur);
-  upperShape.quadraticCurveTo(-uw, -ud, -uw + ur, -ud);
+  // 2. Cutout Rim Bezel + 4 Anodized Corner Board-Mounting Brackets & Brass M3 Screws
+  //    (No obstructing upper deck — full open access to every GPIO/power pin!)
+  const trimSideGeo = track(new THREE.BoxGeometry(0.06, 0.04, czRear - czFront));
+  const trimEndGeo = track(new THREE.BoxGeometry(cxW * 2 + 0.06, 0.04, 0.06));
+  [-cxW - 0.03, cxW + 0.03].forEach((tx) => {
+    const trim = new THREE.Mesh(trimSideGeo, anodizedTrimMat);
+    trim.position.set(tx, CHASSIS_DECK_Y + 0.07, (czFront + czRear) * 0.5);
+    root.add(trim);
+  });
+  [czFront - 0.03, czRear + 0.03].forEach((tz) => {
+    const trim = new THREE.Mesh(trimEndGeo, anodizedTrimMat);
+    trim.position.set(0, CHASSIS_DECK_Y + 0.07, tz);
+    root.add(trim);
+  });
 
-  const upperGeo = track(
-    new THREE.ExtrudeGeometry(upperShape, {
-      depth: 0.09,
-      bevelEnabled: true,
-      bevelThickness: 0.018,
-      bevelSize: 0.018,
-      bevelSegments: 2,
-    }),
-  );
-  upperGeo.rotateX(Math.PI / 2);
-  const upperDeck = new THREE.Mesh(upperGeo, acrylicUpperMat);
-  upperDeck.position.set(0, CHASSIS_DECK_Y + 0.65, 0.24);
-  upperDeck.castShadow = true;
-  upperDeck.receiveShadow = true;
-  root.add(upperDeck);
-
-  // Rubber cable pass-through grommet ring in upper deck
-  const grommet = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.18, 0.045, 10, 20)).rotateX(Math.PI / 2),
-    rubberMat,
-  );
-  grommet.position.set(0, CHASSIS_DECK_Y + 0.65, -1.2);
-  root.add(grommet);
-
-  // 6 Knurled Brass Hex Standoffs + Stainless M3 Screw Heads
-  const standoffGeo = track(new THREE.CylinderGeometry(0.085, 0.085, 0.56, 6));
-  const screwHeadGeo = track(new THREE.CylinderGeometry(0.095, 0.095, 0.04, 14));
-  const screwSlotGeo = track(new THREE.BoxGeometry(0.11, 0.02, 0.02));
+  const tabGeo = track(new THREE.BoxGeometry(0.3, 0.055, 0.3));
+  const standoffGeo = track(new THREE.CylinderGeometry(0.065, 0.065, 0.09, 6));
+  const screwHeadGeo = track(new THREE.CylinderGeometry(0.075, 0.075, 0.035, 14));
+  const screwSlotGeo = track(new THREE.BoxGeometry(0.088, 0.016, 0.016));
   [
-    [-1.2, -1.16],
-    [1.2, -1.16],
-    [-1.2, 0.24],
-    [1.2, 0.24],
-    [-1.2, 1.66],
-    [1.2, 1.66],
+    [-0.96, czFront + 0.14],
+    [0.96, czFront + 0.14],
+    [-0.96, czRear - 0.14],
+    [0.96, czRear - 0.14],
   ].forEach(([sx, sz]) => {
+    const tab = new THREE.Mesh(tabGeo, brushedAlumMat);
+    tab.position.set(sx * 0.96, CHASSIS_DECK_Y - 0.055, sz);
     const st = new THREE.Mesh(standoffGeo, brassMat);
-    st.position.set(sx, CHASSIS_DECK_Y + 0.34, sz);
-    st.castShadow = true;
+    st.position.set(sx * 0.92, CHASSIS_DECK_Y - 0.01, sz);
     const head = new THREE.Mesh(screwHeadGeo, chromeMat);
-    head.position.set(sx, CHASSIS_DECK_Y + 0.68, sz);
+    head.position.set(sx * 0.92, CHASSIS_DECK_Y + 0.05, sz);
     const slot1 = new THREE.Mesh(screwSlotGeo, graphiteMat);
-    slot1.position.set(sx, CHASSIS_DECK_Y + 0.702, sz);
+    slot1.position.set(sx * 0.92, CHASSIS_DECK_Y + 0.07, sz);
     const slot2 = new THREE.Mesh(screwSlotGeo, graphiteMat);
     slot2.rotation.y = Math.PI / 2;
-    slot2.position.set(sx, CHASSIS_DECK_Y + 0.702, sz);
-    root.add(st, head, slot1, slot2);
+    slot2.position.set(sx * 0.92, CHASSIS_DECK_Y + 0.07, sz);
+    root.add(tab, st, head, slot1, slot2);
   });
 
   // 3. Front Brushed-Aluminum Bumper Guard + Twin Status Headlights
@@ -500,14 +485,20 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
     root.add(g, bolt);
   });
 
-  // 5. Rear Rocker Power Switch & Status Strip
-  const swHousing = new THREE.Mesh(track(new THREE.BoxGeometry(0.46, 0.18, 0.28)), graphiteMat);
-  swHousing.position.set(0.95, CHASSIS_DECK_Y + 0.15, 2.22);
+  // Rear 4-pin sonar breakout shroud behind the ultrasonic bracket so wires connect cleanly
+  // on the inboard side without ever crossing over the transducers
+  const sonarBreakout = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.14, 0.2)), graphiteMat);
+  sonarBreakout.position.set(0, CHASSIS_DECK_Y + 0.2, -2.18);
+  root.add(sonarBreakout);
+
+  // 5. Rear Rocker Power Switch & Status Strip (on extended rear battery shelf)
+  const swHousing = new THREE.Mesh(track(new THREE.BoxGeometry(0.44, 0.16, 0.26)), graphiteMat);
+  swHousing.position.set(1.12, CHASSIS_DECK_Y + 0.14, 2.94);
   const swRocker = new THREE.Mesh(
-    track(new THREE.BoxGeometry(0.32, 0.14, 0.18)),
-    track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 })),
+    track(new THREE.BoxGeometry(0.3, 0.13, 0.16)),
+    track(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.42 })),
   );
-  swRocker.position.set(0.95, CHASSIS_DECK_Y + 0.24, 2.22);
+  swRocker.position.set(1.12, CHASSIS_DECK_Y + 0.22, 2.94);
   swRocker.rotation.z = 0.22;
   root.add(swHousing, swRocker);
 
@@ -689,8 +680,8 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
   sonarGeo.translate(0, -0.5, 0);
   sonarGeo.rotateX(Math.PI / 2);
   const sonarConeMesh = new THREE.Mesh(sonarGeo, sonarConeMat);
-  sonarConeMesh.position.set(0, CHASSIS_DECK_Y + 0.85, -2.76);
-  sonarConeMesh.scale.set(1.2, 0.9, 6.0);
+  sonarConeMesh.position.set(0, CHASSIS_DECK_Y + 0.62, -2.72);
+  sonarConeMesh.scale.set(1.1, 0.78, 5.5);
   sonarConeMesh.visible = true;
   sonarConeMesh.renderOrder = 7;
   root.add(sonarConeMesh);
@@ -742,11 +733,12 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
     setSonarVisual: (visible, hitDistanceCm, detected) => {
       sonarConeMesh.visible = visible;
       if (!visible) return;
-      const worldDist = Math.max(0.8, Math.min(8.5, hitDistanceCm * 0.1));
-      const spread = Math.max(0.35, worldDist * 0.24);
-      sonarConeMesh.scale.set(spread, spread * 0.72, worldDist);
-      sonarConeMat.color.setHex(detected ? 0xef4444 : 0x22c55e);
-      sonarConeMat.opacity = detected ? 0.34 : 0.2;
+      // Clamp cone cleanly right before obstacle surface so it never clips inside blocks
+      const worldDist = Math.max(0.24, Math.min(8.2, hitDistanceCm * 0.1 - 0.18));
+      const spread = Math.max(0.22, worldDist * 0.21);
+      sonarConeMesh.scale.set(spread, spread * 0.68, worldDist);
+      sonarConeMat.color.setHex(detected ? 0xdc4a3d : 0x2d9c6c);
+      sonarConeMat.opacity = detected ? 0.28 : 0.18;
     },
     setHeadlightsPowered: (powered) => {
       headlightMat.emissiveIntensity = powered ? 2.8 : 0.35;
@@ -778,7 +770,7 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
         holder.rotation.y = spec.localRotY;
 
         if (part.kind === 'arduino') {
-          const boardScale = 0.5;
+          const boardScale = 0.44;
           const boardRes: { dispose: () => void }[] = [];
           const boardTrack = <T extends { dispose: () => void }>(r: T): T => {
             boardRes.push(r);
@@ -793,7 +785,7 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
           holder.add(board.group);
           mountedDisposables.push(() => boardRes.forEach((d) => d.dispose()));
 
-          // Register exact board header pin coordinates on the upper deck for manual wiring!
+          // Register exact board header pin coordinates inside the open bottom cutout!
           const topLeft = ['GND_TOP', '13', '12', '11', '10', '9', '8'] as const;
           topLeft.forEach((pin, idx) => {
             const lx = -1.651 + (idx + 3) * PITCH;
@@ -839,7 +831,7 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
             );
           });
         } else if (part.kind === 'l298n') {
-          const s = 0.56;
+          const s = 0.48;
           const h = createL298N3D({
             worldPos: new THREE.Vector3(0, 0, 0),
             maxAnisotropy,
@@ -874,7 +866,7 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
             );
           });
         } else if (part.kind === 'dcmotor') {
-          const s = 0.54;
+          const s = 0.52;
           const h = createBoGearedMotor3D({
             dirPin: 0,
             pwmPin: 0,
@@ -905,7 +897,7 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
           part.kind === 'battery9v' ||
           part.kind === 'battery_aa'
         ) {
-          const s = 0.62;
+          const s = 0.52;
           const h = createLipoBatteryPack3D({
             worldPos: new THREE.Vector3(0, 0, 0),
             maxAnisotropy,
@@ -944,17 +936,19 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
           holder.add(h.group);
           mountedDisposables.push(() => h.dispose());
 
+          // Register pins on the inboard rear breakout header behind the CNC bracket
+          // so sonar wires never cross over the front transducers!
           const usPins: Array<[string, string, number, number]> = [
-            ['vcc', 'HC-SR04 VCC (+5V)', -1.5 * PITCH, 0xef4444],
-            ['trig', 'HC-SR04 TRIG', -0.5 * PITCH, 0x38bdf8],
-            ['echo', 'HC-SR04 ECHO', 0.5 * PITCH, 0xa855f7],
-            ['gnd', 'HC-SR04 GND', 1.5 * PITCH, 0x94a3b8],
+            ['vcc', 'HC-SR04 VCC (+5V)', 1.5 * PITCH * 0.78, 0xef4444],
+            ['trig', 'HC-SR04 TRIG', 0.5 * PITCH * 0.78, 0x38bdf8],
+            ['echo', 'HC-SR04 ECHO', -0.5 * PITCH * 0.78, 0xa855f7],
+            ['gnd', 'HC-SR04 GND', -1.5 * PITCH * 0.78, 0x94a3b8],
           ];
-          usPins.forEach(([suffix, lbl, lx, col]) => {
+          usPins.forEach(([suffix, lbl, bx, col]) => {
             registerPin(
               `offboard:${part.id}:${suffix}`,
               lbl,
-              toChassisLocal(spec, s, [lx, 0.36, 0.42]),
+              new THREE.Vector3(bx, CHASSIS_DECK_Y + 0.27, -2.18),
               col,
             );
           });
@@ -963,8 +957,8 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
         mountedPartsGroup.add(holder);
       }
 
-      // Route every wire connecting chassis-mounted components directly between their EXACT
-      // pin coordinates in chassis-local space so they ride rigidly with zero lag in Drive Mode!
+      // Route every wire connecting chassis-mounted components along clean side channels
+      // in chassis-local space so they ride rigidly with zero clipping or lag in Drive Mode!
       wires.forEach((w, idx) => {
         const a = endpointMap.get(w.fromSocketId);
         const b = endpointMap.get(w.toSocketId);
@@ -973,12 +967,12 @@ export function createRobotChassisAssembly3D(): RobotChassisAssemblyHandle {
           fromLocal: a,
           toLocal: b,
           color: w.color,
-          archHeight: 0.34 + (idx % 4) * 0.075,
+          laneIndex: idx,
           xrayMode,
         });
         // Add an invisible hit tube so clicking with the Delete (X) tool unplugs chassis wires!
         const hitTube = new THREE.Mesh(
-          new THREE.TubeGeometry(lw.curve, 18, 0.085, 8, false),
+          new THREE.TubeGeometry(lw.curve, 24, 0.085, 8, false),
           new THREE.MeshBasicMaterial({ visible: false }),
         );
         hitTube.userData = {
@@ -1046,7 +1040,7 @@ export function createStarterRoverPreset(): {
       placementMode: 'chassis',
       chassisSocketId: 'mount_arduino_top',
       socketIds: [],
-      worldPos: { x: 0, y: 0, z: 0 },
+      worldPos: { x: -4.5, y: 0, z: 0 },
     },
     {
       id: driverId,
@@ -1069,7 +1063,7 @@ export function createStarterRoverPreset(): {
         `offboard:${driverId}:out3`,
         `offboard:${driverId}:out4`,
       ],
-      worldPos: { x: 0, y: 0, z: -1.12 },
+      worldPos: { x: 2.3, y: 0, z: -0.6 },
     },
     {
       id: leftMotorId,
@@ -1082,7 +1076,7 @@ export function createStarterRoverPreset(): {
         `offboard:${leftMotorId}:pwm`,
         `offboard:${leftMotorId}:gnd`,
       ],
-      worldPos: { x: -1.12, y: 0, z: CHASSIS_AXLE_Z },
+      worldPos: { x: 6.4, y: 0, z: -2.0 },
     },
     {
       id: rightMotorId,
@@ -1095,7 +1089,7 @@ export function createStarterRoverPreset(): {
         `offboard:${rightMotorId}:pwm`,
         `offboard:${rightMotorId}:gnd`,
       ],
-      worldPos: { x: 1.12, y: 0, z: CHASSIS_AXLE_Z },
+      worldPos: { x: 6.4, y: 0, z: 1.8 },
     },
     {
       id: batteryId,
@@ -1104,7 +1098,7 @@ export function createStarterRoverPreset(): {
       placementMode: 'chassis',
       chassisSocketId: 'mount_battery',
       socketIds: [`offboard:${batteryId}:pos`, `offboard:${batteryId}:neg`],
-      worldPos: { x: 0, y: 0, z: 1.56 },
+      worldPos: { x: 2.0, y: 0, z: 3.4 },
     },
     {
       id: sonarId,
@@ -1118,32 +1112,32 @@ export function createStarterRoverPreset(): {
         `offboard:${sonarId}:echo`,
         `offboard:${sonarId}:gnd`,
       ],
-      worldPos: { x: 0, y: 0, z: -2.44 },
+      worldPos: { x: 2.3, y: 0, z: -3.8 },
     },
   ];
 
   const wires: StudentWire[] = [
     // LiPo Power -> L298N + Common Ground with Arduino
-    { id: 'rw-pwr-pos', fromSocketId: `offboard:${batteryId}:pos`, toSocketId: `offboard:${driverId}:v12`, color: '#DC2626', label: 'LiPo +7.4V → L298N 12V' },
-    { id: 'rw-pwr-gnd', fromSocketId: `offboard:${batteryId}:neg`, toSocketId: `offboard:${driverId}:gnd`, color: '#1E293B', label: 'LiPo GND → L298N GND' },
-    { id: 'rw-com-gnd', fromSocketId: 'uno:GND_BOT', toSocketId: `offboard:${driverId}:gnd`, color: '#1E293B', label: 'Board GND → L298N GND' },
+    { id: 'rw-pwr-pos', fromSocketId: `offboard:${batteryId}:pos`, toSocketId: `offboard:${driverId}:v12`, color: '#A33838', label: 'LiPo +7.4V → L298N 12V' },
+    { id: 'rw-pwr-gnd', fromSocketId: `offboard:${batteryId}:neg`, toSocketId: `offboard:${driverId}:gnd`, color: '#232A34', label: 'LiPo GND → L298N GND' },
+    { id: 'rw-com-gnd', fromSocketId: 'uno:GND_BOT', toSocketId: `offboard:${driverId}:gnd`, color: '#232A34', label: 'Board GND → L298N GND' },
     // Arduino Logic -> L298N H-Bridge Control (D5=ENA, D6=IN1, D7=IN2, D8=IN3, D9=IN4, D10=ENB)
-    { id: 'rw-ena', fromSocketId: 'uno:5', toSocketId: `offboard:${driverId}:ena`, color: '#F59E0B', label: 'D5 → L298N ENA' },
-    { id: 'rw-in1', fromSocketId: 'uno:6', toSocketId: `offboard:${driverId}:in1`, color: '#16A34A', label: 'D6 → L298N IN1' },
-    { id: 'rw-in2', fromSocketId: 'uno:7', toSocketId: `offboard:${driverId}:in2`, color: '#2563EB', label: 'D7 → L298N IN2' },
-    { id: 'rw-in3', fromSocketId: 'uno:8', toSocketId: `offboard:${driverId}:in3`, color: '#9333EA', label: 'D8 → L298N IN3' },
-    { id: 'rw-in4', fromSocketId: 'uno:9', toSocketId: `offboard:${driverId}:in4`, color: '#F59E0B', label: 'D9 → L298N IN4' },
-    { id: 'rw-enb', fromSocketId: 'uno:10', toSocketId: `offboard:${driverId}:enb`, color: '#16A34A', label: 'D10 → L298N ENB' },
+    { id: 'rw-ena', fromSocketId: 'uno:5', toSocketId: `offboard:${driverId}:ena`, color: '#C48A2D', label: 'D5 → L298N ENA' },
+    { id: 'rw-in1', fromSocketId: 'uno:6', toSocketId: `offboard:${driverId}:in1`, color: '#2E7D50', label: 'D6 → L298N IN1' },
+    { id: 'rw-in2', fromSocketId: 'uno:7', toSocketId: `offboard:${driverId}:in2`, color: '#33659E', label: 'D7 → L298N IN2' },
+    { id: 'rw-in3', fromSocketId: 'uno:8', toSocketId: `offboard:${driverId}:in3`, color: '#6E499E', label: 'D8 → L298N IN3' },
+    { id: 'rw-in4', fromSocketId: 'uno:9', toSocketId: `offboard:${driverId}:in4`, color: '#C48A2D', label: 'D9 → L298N IN4' },
+    { id: 'rw-enb', fromSocketId: 'uno:10', toSocketId: `offboard:${driverId}:enb`, color: '#2E7D50', label: 'D10 → L298N ENB' },
     // L298N Outputs -> Left & Right Yellow BO Motors
-    { id: 'rw-ml-1', fromSocketId: `offboard:${driverId}:out1`, toSocketId: `offboard:${leftMotorId}:pwm`, color: '#DC2626', label: 'L298N OUT1 → Left Motor +' },
-    { id: 'rw-ml-2', fromSocketId: `offboard:${driverId}:out2`, toSocketId: `offboard:${leftMotorId}:gnd`, color: '#1E293B', label: 'L298N OUT2 → Left Motor -' },
-    { id: 'rw-mr-1', fromSocketId: `offboard:${driverId}:out3`, toSocketId: `offboard:${rightMotorId}:pwm`, color: '#DC2626', label: 'L298N OUT3 → Right Motor +' },
-    { id: 'rw-mr-2', fromSocketId: `offboard:${driverId}:out4`, toSocketId: `offboard:${rightMotorId}:gnd`, color: '#1E293B', label: 'L298N OUT4 → Right Motor -' },
+    { id: 'rw-ml-1', fromSocketId: `offboard:${driverId}:out1`, toSocketId: `offboard:${leftMotorId}:pwm`, color: '#A33838', label: 'L298N OUT1 → Left Motor +' },
+    { id: 'rw-ml-2', fromSocketId: `offboard:${driverId}:out2`, toSocketId: `offboard:${leftMotorId}:gnd`, color: '#232A34', label: 'L298N OUT2 → Left Motor -' },
+    { id: 'rw-mr-1', fromSocketId: `offboard:${driverId}:out3`, toSocketId: `offboard:${rightMotorId}:pwm`, color: '#A33838', label: 'L298N OUT3 → Right Motor +' },
+    { id: 'rw-mr-2', fromSocketId: `offboard:${driverId}:out4`, toSocketId: `offboard:${rightMotorId}:gnd`, color: '#232A34', label: 'L298N OUT4 → Right Motor -' },
     // Front HC-SR04 Ultrasonic Sensor -> Arduino 5V, D11 (TRIG), D12 (ECHO), GND
-    { id: 'rw-us-vcc', fromSocketId: 'uno:5V', toSocketId: `offboard:${sonarId}:vcc`, color: '#DC2626', label: 'Board 5V → HC-SR04 VCC' },
-    { id: 'rw-us-trig', fromSocketId: 'uno:11', toSocketId: `offboard:${sonarId}:trig`, color: '#2563EB', label: 'D11 → HC-SR04 TRIG' },
-    { id: 'rw-us-echo', fromSocketId: 'uno:12', toSocketId: `offboard:${sonarId}:echo`, color: '#9333EA', label: 'D12 → HC-SR04 ECHO' },
-    { id: 'rw-us-gnd', fromSocketId: 'uno:GND_TOP', toSocketId: `offboard:${sonarId}:gnd`, color: '#1E293B', label: 'Board GND → HC-SR04 GND' },
+    { id: 'rw-us-vcc', fromSocketId: 'uno:5V', toSocketId: `offboard:${sonarId}:vcc`, color: '#A33838', label: 'Board 5V → HC-SR04 VCC' },
+    { id: 'rw-us-trig', fromSocketId: 'uno:11', toSocketId: `offboard:${sonarId}:trig`, color: '#33659E', label: 'D11 → HC-SR04 TRIG' },
+    { id: 'rw-us-echo', fromSocketId: 'uno:12', toSocketId: `offboard:${sonarId}:echo`, color: '#6E499E', label: 'D12 → HC-SR04 ECHO' },
+    { id: 'rw-us-gnd', fromSocketId: 'uno:GND_TOP', toSocketId: `offboard:${sonarId}:gnd`, color: '#232A34', label: 'Board GND → HC-SR04 GND' },
   ];
 
   return { parts, wires };

@@ -1564,6 +1564,17 @@ function TinkerBlocksStudio() {
               setStudioMode('blocks');
               setView('editor');
             }}
+            onLoadWorkspaceState={(state, title) => {
+              setProjectTitle(title);
+              setActiveCloudId(undefined);
+              setSaveStatus(user ? 'unsaved' : 'saved');
+              setWorkspaceLoadSignal((prev) => ({
+                version: prev.version + 1,
+                state,
+                clearHistory: true,
+              }));
+              commitGlobalHistory({ workspaceState: state }, `Load Sketch "${title}"`, 'blocks');
+            }}
             user={user}
             cloudCircuits={cloudCircuits}
             onSaveCloudCircuit={user ? handleSaveCloudCircuitAction : undefined}

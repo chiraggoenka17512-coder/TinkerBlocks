@@ -42,12 +42,10 @@ import type { CustomPartDragPayload, CustomPlacedPart } from './workbench3d/Part
 import { SchematicViewerModal } from './workbench3d/SchematicViewerModal';
 import {
   buildBoardRoverHardware,
+  buildRoverAvoidanceAst,
   buildRoverAvoidanceWorkspaceState,
 } from './workbench3d/robotPresets';
-import {
-  createStarterRoverPreset,
-  createUnwiredRoverKitPreset,
-} from './workbench3d/roboticsChassis3D';
+import { createUnwiredRoverKitPreset } from './workbench3d/roboticsChassis3D';
 import {
   BB_LEFT_X,
   BB_POS,
@@ -537,6 +535,9 @@ export function VirtualCircuit({
     speed: 0,
   });
 
+  // Executable AST for pre-coded Preset Bots when running inside Standalone 3D Studio
+  const [presetBotAst, setPresetBotAst] = useState<ProgramAst | null>(null);
+
   // Effective pin states: merges manualPinStates when in standaloneBuildMode
   const effectivePinStates = useMemo(() => {
     if (!standaloneBuildMode) return pinStates;
@@ -856,9 +857,10 @@ export function VirtualCircuit({
     };
   }, []);
 
-  // Arduino Blockly Sketch Execution Engine (works seamlessly in both Auto-Wire & Build Mode!)
+  // Arduino Blockly Sketch Execution Engine (works seamlessly in Auto-Wire, Build, & Preset Rover Mode!)
   useEffect(() => {
-    if (standaloneBuildMode) return;
+    if (standaloneBuildMode && !presetBotAst) return;
+    const activeAst = standaloneBuildMode && presetBotAst ? presetBotAst : ast;
     const token = ++runTokenRef.current;
     resetPins();
 
@@ -1361,7 +1363,7 @@ export function VirtualCircuit({
           }
 
           case 'fn_call': {
-            const fnBody = ast.functions?.[stmt.name];
+            const fnBody = activeAst.functions?.[stmt.name];
             if (fnBody && fnBody.length > 0) {
               setStepLabel(`Call ${stmt.name}()`);
               await execStatements(fnBody, depth + 1);
@@ -1380,17 +1382,17 @@ export function VirtualCircuit({
     };
 
     const runLoop = async () => {
-      if (ast.setupStatements.length > 0) {
-        await execStatements(ast.setupStatements, 0);
+      if (activeAst.setupStatements.length > 0) {
+        await execStatements(activeAst.setupStatements, 0);
       }
 
-      if (ast.loopStatements.length === 0) {
-        setStepLabel(ast.setupStatements.length === 0 ? 'Add loop blocks' : 'Setup done');
+      if (activeAst.loopStatements.length === 0) {
+        setStepLabel(activeAst.setupStatements.length === 0 ? 'Add loop blocks' : 'Setup done');
         return;
       }
 
       while (!cancelled()) {
-        await execStatements(ast.loopStatements, 0);
+        await execStatements(activeAst.loopStatements, 0);
         await sleepInterruptible(45);
       }
     };
@@ -1401,7 +1403,7 @@ export function VirtualCircuit({
       runTokenRef.current++;
       soundEffects.stopContinuousTone();
     };
-  }, [ast, isRunning, restartNonce, resetPins, emitSerial, standaloneBuildMode]);
+  }, [ast, presetBotAst, isRunning, restartNonce, resetPins, emitSerial, standaloneBuildMode]);
 
   // Build & Robotics Mode: Point-to-Point Jumper Wire Creation
   const handleSocketClick = useCallback(
@@ -2612,6 +2614,7 @@ export function VirtualCircuit({
     setPendingWireStartSocketId(null);
     setSelectedPartId(null);
     setBuildTool('wire');
+    setPresetBotAst(null);
     setRoboticsDriveMode(false);
     commitCircuitMutation(
       { parts: preset.parts, wires: preset.wires },
@@ -2622,24 +2625,6 @@ export function VirtualCircuit({
     emitSerial(
       'SIM',
       'Mounted Unwired 2WD Rover Kit — use Wire Tool (W) to manually wire Battery -> L298N -> Motors & Arduino pins (D5..D12), then write code to drive!',
-    );
-  }, [commitCircuitMutation, emitSerial]);
-
-  const handleSpawnStarterRover = useCallback(() => {
-    const preset = createStarterRoverPreset();
-    setWorkbenchMode('robotics');
-    setPendingWireStartSocketId(null);
-    setSelectedPartId(null);
-    commitCircuitMutation(
-      { parts: preset.parts, wires: preset.wires },
-      'Load Pre-Wired 2WD Rover',
-    );
-    setRoboticsDriveMode(false);
-    setResetRoverNonce((n) => n + 1);
-    soundEffects.playDrag();
-    emitSerial(
-      'SIM',
-      'Loaded Pre-Wired 2WD Rover (D5=ENA, D6/D7=Left, D8/D9=Right, D10=ENB, D11/D12=Sonar). Write Blockly/Arduino code & toggle Drive Test to drive!',
     );
   }, [commitCircuitMutation, emitSerial]);
 
@@ -2662,19 +2647,31 @@ export function VirtualCircuit({
           presetInfo.name,
         );
       }
-      setRoboticsDriveMode(prewired);
       if (prewired) {
+        setManualPinStates({});
+        setPresetBotAst(buildRoverAvoidanceAst(presetInfo));
+        setRoboticsDriveMode(true);
         setIsRunning(true);
+        setRestartNonce((n) => n + 1);
+      } else {
+        setPresetBotAst(null);
+        setRoboticsDriveMode(false);
       }
       setResetRoverNonce((n) => n + 1);
       soundEffects.playDrag();
       emitSerial(
         'SIM',
-        `Loaded ${presetInfo.name} (${presetInfo.badge}) — sonar avoidance code ready! Drag arena blocks mid-drive to test live obstacle sensing.`,
+        prewired
+          ? `Loaded ${presetInfo.name} (${presetInfo.badge}) — pre-wired & autonomous obstacle-avoidance code running! Click Write Code to view or customize.`
+          : `Loaded ${presetInfo.name} kit (unwired) — wire the parts manually or load the pre-coded preset.`,
       );
     },
     [commitCircuitMutation, emitSerial, onBoardChange, onLoadWorkspaceState],
   );
+
+  const handleSpawnStarterRover = useCallback(() => {
+    handleLoadRobotPreset(boardId, true);
+  }, [boardId, handleLoadRobotPreset]);
 
   const handleResetRover = useCallback(() => {
     setResetRoverNonce((n) => n + 1);

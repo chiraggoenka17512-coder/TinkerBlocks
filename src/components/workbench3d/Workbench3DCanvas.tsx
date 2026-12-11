@@ -591,14 +591,32 @@ function buildStudentPartObstacles(parts: CustomPlacedPart[]): ComponentObstacle
         topY: BB_TOP_Y + 0.88,
       });
     } else {
-      obs.push({
-        id: `ob-${p.id}`,
-        minX: minX - 0.14,
-        maxX: maxX + 0.14,
-        minZ: minZ - 0.16,
-        maxZ: maxZ + 0.16,
-        topY: BB_TOP_Y + 0.46,
-      });
+      const def = COMPONENT_DEFINITIONS[p.kind];
+      if (def) {
+        const halfW = Math.max(0.28, (def.footprintMm.w / 10) * 0.52);
+        const halfD = Math.max(0.28, (def.footprintMm.d / 10) * 0.52);
+        const cx = p.placementMode === 'bench' ? p.worldPos.x : (minX + maxX) * 0.5;
+        const cz = p.placementMode === 'bench' ? p.worldPos.z : (minZ + maxZ) * 0.5;
+        const baseH = p.placementMode === 'bench' ? 0 : BB_TOP_Y;
+        obs.push({
+          id: `ob-${p.id}`,
+          minX: Math.min(minX - 0.12, cx - halfW),
+          maxX: Math.max(maxX + 0.12, cx + halfW),
+          minZ: Math.min(minZ - 0.12, cz - halfD),
+          maxZ: Math.max(maxZ + 0.12, cz + halfD),
+          topY: baseH + Math.max(0.55, def.footprintMm.h / 10 + 0.18),
+          preferDetourXZ: p.placementMode === 'bench' || def.mountType === 'freestanding',
+        });
+      } else {
+        obs.push({
+          id: `ob-${p.id}`,
+          minX: minX - 0.14,
+          maxX: maxX + 0.14,
+          minZ: minZ - 0.16,
+          maxZ: maxZ + 0.16,
+          topY: BB_TOP_Y + 0.46,
+        });
+      }
     }
   }
   return obs;

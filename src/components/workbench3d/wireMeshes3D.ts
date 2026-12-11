@@ -27,6 +27,20 @@ export interface WireMeshHandle {
 const _upAxis = new THREE.Vector3(0, 1, 0);
 
 /**
+ * Gently tones down overly neon hex colors into realistic matte-PVC jumper wire colors
+ * (preserves clear red, blue, green, amber, and purple without washing out to grey).
+ */
+function realisticWireColor(hex: string): THREE.Color {
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  const tunedS = hsl.s > 0.58 ? 0.52 + (hsl.s - 0.58) * 0.2 : hsl.s;
+  const tunedL = hsl.l > 0.5 ? 0.47 + (hsl.l - 0.5) * 0.35 : hsl.l;
+  c.setHSL(hsl.h, tunedS, tunedL);
+  return c;
+}
+
+/**
  * Generates crisp, strictly twist-free chamfered polyline points from orthogonal waypoints.
  * Replaces Frenet-twisted TubeGeometry with straight cylinder runs + rounded mitered elbows.
  */
@@ -102,21 +116,19 @@ export function buildManhattanWireMesh(
   wireInner.position.set(-startCoord.pos.x, -startCoord.pos.y, -startCoord.pos.z);
   group.add(wireInner);
 
-  const baseColor = new THREE.Color(spec.color);
-  const hoverColor = baseColor.clone().lerp(new THREE.Color('#FFFFFF'), 0.25);
-  const openColor = baseColor.clone().lerp(new THREE.Color('#EF4444'), 0.35);
+  const baseColor = realisticWireColor(spec.color);
+  const hoverColor = baseColor.clone().lerp(new THREE.Color('#E2E8F0'), 0.22);
+  const openColor = baseColor.clone().lerp(new THREE.Color('#C24844'), 0.35);
 
-  // Glossy PVC 22 AWG insulated jacket with calibrated clearcoat
+  // Authentic matte 22 AWG PVC insulated jumper jacket (non-glossy)
   const insulationMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: baseColor.clone(),
       emissive: 0x000000,
       emissiveIntensity: 0,
-      roughness: 0.34,
-      metalness: 0.04,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.2,
-      envMapIntensity: 0.42,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
     }),
   );
 
@@ -308,40 +320,105 @@ export function buildManhattanWireMesh(
 }
 
 /**
- * Builds a smooth Catmull-Rom jumper wire directly in chassis-local coordinates so that
- * when switching to Robotics Drive / Arena Mode, all wires parent rigidly to the robot chassis
- * with zero lag or world-space desynchronization.
+ * Builds a crisp, twist-free chamfered orthogonal jumper wire directly in chassis-local coordinates
+ * routed along the left/right perimeter cable channels so wires ride rigidly with zero lag in Drive Mode
+ * and never clip through the controller board, L298N heatsink, or front ultrasonic bracket.
  */
 export function buildChassisLocalWireMesh(params: {
   fromLocal: THREE.Vector3;
   toLocal: THREE.Vector3;
   color: string;
   archHeight?: number;
+  laneIndex?: number;
   xrayMode?: boolean;
-}): { group: THREE.Group; curve: THREE.CatmullRomCurve3; setXRayMode: (enabled: boolean) => void; dispose: () => void } {
+}): {
+  group: THREE.Group;
+  curve: THREE.CurvePath<THREE.Vector3>;
+  setXRayMode: (enabled: boolean) => void;
+  dispose: () => void;
+} {
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(res: T): T => {
     disposables.push(res);
     return res;
   };
 
-  const arch = params.archHeight ?? 0.52;
   const p0 = params.fromLocal.clone();
   const p3 = params.toLocal.clone();
-  const liftY = Math.max(p0.y, p3.y) + arch;
-  const p1 = p0.clone().lerp(p3, 0.22);
-  p1.y = liftY;
-  const p2 = p0.clone().lerp(p3, 0.78);
-  p2.y = liftY;
+  const lane = params.laneIndex ?? 0;
+  const bootExitH = 0.22;
 
-  const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
-  const geo = track(new THREE.TubeGeometry(curve, 24, WIRE_RADIUS * 0.92, 10, false));
+  const startExit = new THREE.Vector3(p0.x, p0.y + bootExitH, p0.z);
+  const endExit = new THREE.Vector3(p3.x, p3.y + bootExitH, p3.z);
+
+  const zMin = Math.min(p0.z, p3.z);
+  const zMax = Math.max(p0.z, p3.z);
+  const crossesL298NCore = (x1: number, x2: number, zVal: number) =>
+    zVal > -2.02 && zVal < -1.16 && Math.min(x1, x2) < 0.56 && Math.max(x1, x2) > -0.56;
+  const crossesBoardCore = (x1: number, x2: number, zVal: number) =>
+    zVal > -0.68 && zVal < 2.12 && Math.min(x1, x2) < 0.88 && Math.max(x1, x2) > -0.88;
+
+  const sideSign = p0.x + p3.x >= 0 ? 1 : -1;
+  const channelX = sideSign * (1.26 + (lane % 4) * 0.055);
+  const tierOffset = (lane % 5) * 0.044;
+
+  // Base cruise altitude clears both pins and deck trim cleanly
+  let cruiseY = Math.max(startExit.y, endExit.y, 1.32) + 0.08 + tierOffset;
+
+  const distXZ = Math.hypot(p3.x - p0.x, p3.z - p0.z);
+  const sameSideShort =
+    distXZ < 1.15 &&
+    !crossesL298NCore(p0.x, p3.x, (p0.z + p3.z) * 0.5) &&
+    !crossesBoardCore(p0.x, p3.x, (p0.z + p3.z) * 0.5);
+
+  const waypoints: THREE.Vector3[] = [p0.clone(), startExit];
+
+  if (sameSideShort) {
+    waypoints.push(
+      new THREE.Vector3(p0.x, cruiseY, p0.z),
+      new THREE.Vector3(p3.x, cruiseY, p0.z),
+      new THREE.Vector3(p3.x, cruiseY, p3.z),
+    );
+  } else {
+    // Check if stepping horizontally at p0.z or p3.z crosses the tall L298N heatsink or board body
+    if (crossesL298NCore(p0.x, channelX, p0.z) || crossesL298NCore(channelX, p3.x, p3.z)) {
+      cruiseY = Math.max(cruiseY, 1.84 + (lane % 3) * 0.048);
+    }
+    if (crossesBoardCore(p0.x, channelX, p0.z) || crossesBoardCore(channelX, p3.x, p3.z)) {
+      cruiseY = Math.max(cruiseY, 1.46 + (lane % 4) * 0.044);
+    }
+    // If both endpoints lie outside the chassis core along the same flank, keep profile low and sleek
+    if (Math.abs(p0.x) > 0.85 && Math.abs(p3.x) > 0.85 && Math.sign(p0.x) === Math.sign(p3.x)) {
+      cruiseY = Math.max(startExit.y, endExit.y, 1.24) + 0.06 + tierOffset;
+    }
+    // Slight Z stagger on the entry/exit spurs so adjacent wires never collide
+    const zRunStart = p0.z;
+    const zRunEnd = p3.z;
+    if (zMax - zMin < 0.06) {
+      waypoints.push(
+        new THREE.Vector3(p0.x, cruiseY, p0.z),
+        new THREE.Vector3(p3.x, cruiseY, p3.z),
+      );
+    } else {
+      waypoints.push(
+        new THREE.Vector3(p0.x, cruiseY, zRunStart),
+        new THREE.Vector3(channelX, cruiseY, zRunStart),
+        new THREE.Vector3(channelX, cruiseY, zRunEnd),
+        new THREE.Vector3(p3.x, cruiseY, zRunEnd),
+      );
+    }
+  }
+  waypoints.push(endExit, p3.clone());
+
+  const smoothPts = buildTwistFreeWirePoints(waypoints, 0.055);
+  const curve = buildFilletedManhattanCurve(waypoints, 0.05);
+
   const mat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(params.color),
-      roughness: 0.34,
-      metalness: 0.04,
-      clearcoat: 0.5,
+    new THREE.MeshStandardMaterial({
+      color: realisticWireColor(params.color),
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
       transparent: Boolean(params.xrayMode),
       opacity: params.xrayMode ? 0.24 : 1.0,
       depthWrite: !params.xrayMode,
@@ -349,16 +426,66 @@ export function buildChassisLocalWireMesh(params: {
   );
 
   const group = new THREE.Group();
-  const wireMesh = new THREE.Mesh(geo, mat);
-  wireMesh.castShadow = true;
-  group.add(wireMesh);
+  const radius = WIRE_RADIUS * 0.88;
+  const unitCylGeo = track(new THREE.CylinderGeometry(radius, radius, 1, 12, 1, false));
+  const jointGeo = track(new THREE.SphereGeometry(radius * 1.01, 10, 8));
 
-  // Compact DuPont connector collars at both chassis-local ends
-  const bootGeo = track(new THREE.BoxGeometry(0.13, 0.22, 0.13));
-  const bootMat = track(new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.6 }));
+  const segCount = Math.max(0, smoothPts.length - 1);
+  if (segCount > 0) {
+    const segInst = new THREE.InstancedMesh(unitCylGeo, mat, segCount);
+    segInst.castShadow = true;
+    const jointInst = new THREE.InstancedMesh(jointGeo, mat, smoothPts.length);
+    jointInst.castShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const mid = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+
+    for (let i = 0; i < segCount; i++) {
+      const a = smoothPts[i];
+      const b = smoothPts[i + 1];
+      dir.subVectors(b, a);
+      const len = dir.length();
+      if (len < 0.0005) {
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        segInst.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      mid.addVectors(a, b).multiplyScalar(0.5);
+      dir.divideScalar(len);
+      quat.setFromUnitVectors(_upAxis, dir);
+      dummy.position.copy(mid);
+      dummy.quaternion.copy(quat);
+      dummy.scale.set(1, len, 1);
+      dummy.updateMatrix();
+      segInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    for (let i = 0; i < smoothPts.length; i++) {
+      dummy.position.copy(smoothPts[i]);
+      dummy.quaternion.identity();
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      jointInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    segInst.instanceMatrix.needsUpdate = true;
+    jointInst.instanceMatrix.needsUpdate = true;
+    segInst.computeBoundingSphere();
+    jointInst.computeBoundingSphere();
+    group.add(segInst, jointInst);
+  }
+
+  // Compact vertical DuPont connector boots at both chassis-local ends
+  const bootGeo = track(new THREE.BoxGeometry(0.105, 0.19, 0.105));
+  const bootMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.6, metalness: 0.05 }),
+  );
   [p0, p3].forEach((pt) => {
     const boot = new THREE.Mesh(bootGeo, bootMat);
-    boot.position.set(pt.x, pt.y + 0.08, pt.z);
+    boot.position.set(pt.x, pt.y + 0.09, pt.z);
     group.add(boot);
   });
 

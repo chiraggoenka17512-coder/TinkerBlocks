@@ -167,22 +167,20 @@ export function createBoGearedMotor3D(params: {
   const brushed = createBrushedMetalMaps(aniso, track, { baseHex: '#D8E0EA', contrast: 1.1 });
 
   const yellowAbsMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfacc15,
+    new THREE.MeshStandardMaterial({
+      color: 0xc2a246,
       bumpMap: stipple.bumpMap,
       bumpScale: 0.012,
       roughnessMap: stipple.roughnessMap,
-      roughness: 0.36,
+      roughness: 0.78,
       metalness: 0.02,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.28,
     }),
   );
   const yellowDarkMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xeab308,
-      roughness: 0.45,
-      metalness: 0.04,
+      color: 0xab8d3b,
+      roughness: 0.82,
+      metalness: 0.02,
     }),
   );
   const brushedCanMat = track(
@@ -365,7 +363,7 @@ export function createBoGearedMotor3D(params: {
       new THREE.Vector3(0.95, 0.3, 1.02),
       new THREE.Vector3(0.0, 0.24, dockZ),
     ],
-    colorHex: 0xdc2626,
+    colorHex: 0xa13b39,
     track,
     addMaleJumperPin: true,
   });
@@ -378,7 +376,7 @@ export function createBoGearedMotor3D(params: {
       new THREE.Vector3(1.05, 0.22, 0.88),
       new THREE.Vector3(0.32, 0.24, dockZ),
     ],
-    colorHex: 0x1e293b,
+    colorHex: 0x242b35,
     track,
     addMaleJumperPin: true,
   });
@@ -386,8 +384,8 @@ export function createBoGearedMotor3D(params: {
   // Optional DIR control pin marker (leftmost dock slot) so both 3-wire MCU mode & 2-wire L298N mode work!
   const collarGeo = track(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 12));
   const pinSpecs = [
-    { dx: -0.32, col: 0xf59e0b, suffix: 'dir' },
-    { dx: 0.0, col: 0xdc2626, suffix: 'pwm' },
+    { dx: -0.32, col: 0xb5893e, suffix: 'dir' },
+    { dx: 0.0, col: 0xa13b39, suffix: 'pwm' },
     { dx: 0.32, col: 0x475569, suffix: 'gnd' },
   ];
   const prefix = params.customId ? `offboard:${params.customId}` : `offboard:motor_${params.dirPin}`;
@@ -491,12 +489,12 @@ export function createL298N3D(params: {
     texHeight: 1024,
     maxAnisotropy: aniso,
     track,
-    maskColors: ['#B91C1C', '#991B1B', '#7F1D1D'],
-    traceOutlineColor: '#450A0A',
-    traceColor: '#DC2626',
-    pourColor: 'rgba(239, 68, 68, 0.22)',
-    grooveColor: '#450A0A',
-    grooveHighlightColor: 'rgba(254, 202, 202, 0.2)',
+    maskColors: ['#7A2B2F', '#682226', '#581C20'],
+    traceOutlineColor: '#3A1114',
+    traceColor: '#8F383C',
+    pourColor: 'rgba(143, 56, 60, 0.16)',
+    grooveColor: '#3A1114',
+    grooveHighlightColor: 'rgba(220, 175, 175, 0.14)',
     drawBoardDetail: (_aCtx, _bCtx, _rCtx, h) => {
       h.drawCopperPour(-1.3, -1.3, 2.6, 2.6);
       // Traces from logic header to L298N IC
@@ -540,18 +538,16 @@ export function createL298N3D(params: {
   });
 
   const pcbSideMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.55, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0x581c20, roughness: 0.78, metalness: 0.04 }),
   );
   const pcbTopMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: pcbMaps.albedoMap,
       bumpMap: pcbMaps.bumpMap,
-      bumpScale: 0.015,
+      bumpScale: 0.014,
       roughnessMap: pcbMaps.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.06,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.3,
+      roughness: 0.76,
+      metalness: 0.04,
     }),
   );
   const pcb = new THREE.Mesh(track(new THREE.BoxGeometry(W, pcbThick, D)), [
@@ -687,11 +683,10 @@ export function createL298N3D(params: {
 
   // Blue Screw Terminal Blocks (OUT1/OUT2 left, OUT3/OUT4 right, 12V/GND/5V front-left)
   const blueTermMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1d4ed8,
-      roughness: 0.38,
-      metalness: 0.04,
-      clearcoat: 0.35,
+    new THREE.MeshStandardMaterial({
+      color: 0x2f5880,
+      roughness: 0.78,
+      metalness: 0.02,
     }),
   );
   const screwGeo = track(new THREE.CylinderGeometry(0.085, 0.085, 0.04, 12));
@@ -835,25 +830,25 @@ export function createLipoBatteryPack3D(params: {
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 512, 256);
-  grad.addColorStop(0, '#0F172A');
-  grad.addColorStop(0.55, '#1E3A8A');
-  grad.addColorStop(1, '#1D4ED8');
+  grad.addColorStop(0, '#1B2838');
+  grad.addColorStop(0.55, '#253C58');
+  grad.addColorStop(1, '#2B4666');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  ctx.fillStyle = '#FACC15';
+  ctx.fillStyle = '#B89948';
   ctx.fillRect(0, 0, 512, 34);
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#141D28';
   ctx.font = '800 20px "JetBrains Mono", monospace';
   ctx.fillText('2S HIGH-DISCHARGE LiPo PACK', 18, 24);
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#E2E8F0';
   ctx.font = '900 68px "Outfit", sans-serif';
   ctx.fillText('7.4V', 22, 128);
-  ctx.fillStyle = '#93C5FD';
+  ctx.fillStyle = '#9BB3CC';
   ctx.font = '700 28px "JetBrains Mono", monospace';
   ctx.fillText('2200mAh · 25C · 16.3Wh', 24, 178);
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = '#B6C4D4';
   ctx.font = '600 18px "JetBrains Mono", monospace';
   ctx.fillText('RED (+)  ·  BLACK (-)', 24, 224);
 
@@ -862,21 +857,17 @@ export function createLipoBatteryPack3D(params: {
   labelTex.anisotropy = aniso;
 
   const sideWrapMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1e3a8a,
-      roughness: 0.28,
-      metalness: 0.35,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.2,
+    new THREE.MeshStandardMaterial({
+      color: 0x253c58,
+      roughness: 0.78,
+      metalness: 0.04,
     }),
   );
   const topWrapMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: labelTex,
-      roughness: 0.3,
-      metalness: 0.22,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.22,
+      roughness: 0.76,
+      metalness: 0.04,
     }),
   );
 
@@ -916,7 +907,7 @@ export function createLipoBatteryPack3D(params: {
       new THREE.Vector3(-0.56, 0.42, 0.96),
       new THREE.Vector3(-0.36, 0.26, 1.08),
     ],
-    colorHex: 0xdc2626,
+    colorHex: 0xa13b39,
     radius: 0.052,
     track,
   });
@@ -927,19 +918,19 @@ export function createLipoBatteryPack3D(params: {
       new THREE.Vector3(0.56, 0.42, 0.96),
       new THREE.Vector3(0.36, 0.26, 1.08),
     ],
-    colorHex: 0x181c24,
+    colorHex: 0x222831,
     radius: 0.052,
     track,
   });
 
   const posCollar = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 14)),
-    track(new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 })),
+    track(new THREE.MeshStandardMaterial({ color: 0xa13b39, roughness: 0.76 })),
   );
   posCollar.position.set(-0.36, 0.28, 1.08);
   const negCollar = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 14)),
-    track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 })),
+    track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.76 })),
   );
   negCollar.position.set(0.36, 0.28, 1.08);
   group.add(posCollar, negCollar);
@@ -1110,20 +1101,20 @@ export function createUpgradedUltrasonic3D(params: {
     texHeight: 512,
     maxAnisotropy: aniso,
     track,
-    maskColors: ['#0284C7', '#0369A1', '#075985'],
-    traceOutlineColor: '#0C4A6E',
-    traceColor: '#38BDF8',
-    pourColor: 'rgba(56, 189, 248, 0.18)',
-    grooveColor: '#0C4A6E',
-    grooveHighlightColor: 'rgba(186, 230, 253, 0.25)',
+    maskColors: ['#255275', '#1E4563', '#183852'],
+    traceOutlineColor: '#102638',
+    traceColor: '#366D91',
+    pourColor: 'rgba(54, 109, 145, 0.16)',
+    grooveColor: '#102638',
+    grooveHighlightColor: 'rgba(148, 190, 218, 0.16)',
     drawBoardDetail: (_a, _b, _r, h) => {
-      h.drawSilkText('HC-SR04', 0, -0.42, 0.14, { color: '#FFFFFF' });
-      h.drawSilkText('T', -0.92, -0.38, 0.12, { color: '#E0F2FE' });
-      h.drawSilkText('R', 0.92, -0.38, 0.12, { color: '#E0F2FE' });
+      h.drawSilkText('HC-SR04', 0, -0.42, 0.14, { color: '#E2E8F0' });
+      h.drawSilkText('T', -0.92, -0.38, 0.12, { color: '#CBD5E1' });
+      h.drawSilkText('R', 0.92, -0.38, 0.12, { color: '#CBD5E1' });
       const labels = ['VCC', 'TRIG', 'ECHO', 'GND'];
       labels.forEach((lbl, idx) => {
         const lx = (-1.5 + idx) * PITCH;
-        h.drawSilkText(lbl, lx, 0.4, 0.08, { color: '#FFFFFF' });
+        h.drawSilkText(lbl, lx, 0.4, 0.08, { color: '#E2E8F0' });
         h.drawVia(lx, 0.48, 0.055, 0.025);
       });
       [
@@ -1136,17 +1127,15 @@ export function createUpgradedUltrasonic3D(params: {
   });
 
   const pcbSideMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x075985, roughness: 0.48, metalness: 0.06 }),
+    new THREE.MeshStandardMaterial({ color: 0x183852, roughness: 0.78, metalness: 0.04 }),
   );
   const pcbFaceMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: pcbMaps.albedoMap,
       bumpMap: pcbMaps.bumpMap,
       bumpScale: 0.012,
       roughnessMap: pcbMaps.roughnessMap,
-      roughness: 0.36,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.24,
+      roughness: 0.76,
     }),
   );
 
@@ -1237,7 +1226,7 @@ export function createUpgradedUltrasonic3D(params: {
   const railLength = 4.6;
   let targetHitMesh: THREE.Mesh;
   let targetGroup: THREE.Group | null = null;
-  let blockMat: THREE.MeshPhysicalMaterial | null = null;
+  let blockMat: THREE.MeshStandardMaterial | null = null;
   let beamMat: THREE.MeshBasicMaterial | null = null;
 
   if (!params.hideTargetTrack) {
@@ -1276,12 +1265,10 @@ export function createUpgradedUltrasonic3D(params: {
     group.add(targetGroup);
 
     blockMat = track(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xf97316,
+      new THREE.MeshStandardMaterial({
+        color: 0xb87046,
         emissive: 0x000000,
-        roughness: 0.34,
-        clearcoat: 0.5,
-        clearcoatRoughness: 0.2,
+        roughness: 0.82,
       }),
     );
     const targetBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.88, 1.35, 0.44)), blockMat);
@@ -1380,25 +1367,24 @@ export function createUpgradedServo3D(params: {
   shadow.position.y = 0.008;
   group.add(shadow);
 
-  // Translucent cobalt-blue polycarbonate housing (transmission-like glossy look)
+  // Translucent smoky-blue polycarbonate housing (realistic matte-satin SG90 shell)
   const translucentBlueMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x1d6fe8,
+      color: 0x2c5b8c,
       transparent: true,
-      opacity: 0.68,
-      roughness: 0.18,
-      metalness: 0.04,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.0,
+      opacity: 0.72,
+      roughness: 0.44,
+      metalness: 0.02,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.38,
+      envMapIntensity: 0.24,
       depthWrite: false,
     }),
   );
   const opaqueBlueMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1e56c5,
-      roughness: 0.28,
-      clearcoat: 0.55,
+    new THREE.MeshStandardMaterial({
+      color: 0x254c75,
+      roughness: 0.76,
     }),
   );
   const whiteNylonMat = track(
@@ -1536,9 +1522,9 @@ export function createUpgradedServo3D(params: {
   group.add(dupontPlug);
 
   const ribbonSpecs: Array<{ dz: number; col: number; suffix: string }> = [
-    { dz: -0.254, col: 0xdc2626, suffix: 'vcc' },   // Red (+5V)
-    { dz: 0, col: 0x78350f, suffix: 'gnd' },        // Brown (GND)
-    { dz: 0.254, col: 0xf97316, suffix: 'sig' },    // Orange (PWM Signal)
+    { dz: -0.254, col: 0xa13b39, suffix: 'vcc' },   // Red (+5V)
+    { dz: 0, col: 0x6b3a22, suffix: 'gnd' },        // Brown (GND)
+    { dz: 0.254, col: 0xc27b3c, suffix: 'sig' },    // Orange (PWM Signal)
   ];
   const prefix = params.socketPrefix ?? `offboard:servo_${params.pin}`;
   const collarGeo = track(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12));
@@ -1688,14 +1674,13 @@ export function createUpgradedPotentiometer3D(params: {
   });
 
   const baseMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x0284c7,
+    new THREE.MeshStandardMaterial({
+      color: 0x2a5a7d,
       bumpMap: stipple.bumpMap,
       bumpScale: 0.01,
       roughnessMap: stipple.roughnessMap,
-      roughness: 0.36,
-      metalness: 0.06,
-      clearcoat: 0.45,
+      roughness: 0.78,
+      metalness: 0.02,
     }),
   );
   const bodyY = baseY + (isFree ? 0.18 : 0.2);
@@ -1718,20 +1703,19 @@ export function createUpgradedPotentiometer3D(params: {
   hexNut.position.set(cx, bodyY + 0.21, cz);
   group.add(bushing, hexNut);
 
-  // Knurled Rotatable Knob with orange dial indicator
+  // Knurled Rotatable Knob with matte terracotta dial indicator
   const knobGroup = new THREE.Group();
   knobGroup.position.set(cx, bodyY + 0.34, cz);
   group.add(knobGroup);
 
   const knobMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x1e293b,
+    new THREE.MeshStandardMaterial({
+      color: 0x242c38,
       bumpMap: knurl.bumpMap,
       bumpScale: 0.024,
       roughnessMap: knurl.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.12,
-      clearcoat: 0.42,
+      roughness: 0.78,
+      metalness: 0.04,
     }),
   );
   const knobBody = new THREE.Mesh(
@@ -1751,7 +1735,7 @@ export function createUpgradedPotentiometer3D(params: {
 
   const dialStripe = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.048, 0.04, 0.22)),
-    track(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 })),
+    track(new THREE.MeshStandardMaterial({ color: 0xb86e42, roughness: 0.76 })),
   );
   dialStripe.position.set(0, 0.44, -0.075);
   knobGroup.add(dialStripe);
@@ -1859,17 +1843,17 @@ export function createUpgradedOled3D(params: {
     texHeight: 384,
     maxAnisotropy: aniso,
     track,
-    maskColors: ['#1E3A8A', '#172554', '#0F172A'],
-    traceOutlineColor: '#0B1120',
-    traceColor: '#3B82F6',
-    pourColor: 'rgba(59, 130, 246, 0.16)',
-    grooveColor: '#0B1120',
-    grooveHighlightColor: 'rgba(147, 197, 253, 0.2)',
+    maskColors: ['#213854', '#1B2E45', '#152438'],
+    traceOutlineColor: '#0E1926',
+    traceColor: '#365880',
+    pourColor: 'rgba(54, 88, 128, 0.15)',
+    grooveColor: '#0E1926',
+    grooveHighlightColor: 'rgba(130, 165, 200, 0.14)',
     drawBoardDetail: (_a, _b, _r, h) => {
       const labels = ['VCC', 'GND', 'SCL', 'SDA'];
       labels.forEach((lbl, idx) => {
         const lx = -0.381 + idx * PITCH;
-        h.drawSilkText(lbl, lx, -0.62, 0.085, { color: '#F8FAFC' });
+        h.drawSilkText(lbl, lx, -0.62, 0.085, { color: '#E2E8F0' });
         h.drawVia(lx, -0.72, 0.055, 0.025);
       });
       [
@@ -1881,14 +1865,13 @@ export function createUpgradedOled3D(params: {
     },
   });
 
-  const pcbSideMat = track(new THREE.MeshStandardMaterial({ color: 0x0f1f44, roughness: 0.45 }));
+  const pcbSideMat = track(new THREE.MeshStandardMaterial({ color: 0x152438, roughness: 0.78 }));
   const pcbFrontMat = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: pcbMaps.albedoMap,
       bumpMap: pcbMaps.bumpMap,
       bumpScale: 0.012,
-      roughness: 0.36,
-      clearcoat: 0.45,
+      roughness: 0.76,
     }),
   );
   const pcb = new THREE.Mesh(track(new THREE.BoxGeometry(2.24, 1.62, 0.12)), [

@@ -143,9 +143,9 @@ function addHeaderPinsRow(
 
 function addBlueTrimmerPot(group: THREE.Group, x: number, y: number, z: number) {
   const potMat = new THREE.MeshStandardMaterial({
-    color: '#1D4ED8',
-    roughness: 0.42,
-    metalness: 0.08,
+    color: '#2B567D',
+    roughness: 0.78,
+    metalness: 0.02,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     color: '#D4AF37',
@@ -210,7 +210,7 @@ export interface SensorModuleHandle {
 export function createGasMq23D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 320, (ctx, w, h) => {
-    ctx.fillStyle = '#0F3D6E';
+    ctx.fillStyle = '#1E4366';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.lineWidth = 4;
@@ -312,7 +312,7 @@ export function createGasMq23D(): SensorModuleHandle {
 export function createFlameSensor3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#0D47A1';
+    ctx.fillStyle = '#22456D';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 26px monospace';
@@ -386,7 +386,7 @@ export function createFlameSensor3D(): SensorModuleHandle {
 export function createPirMotion3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 384, (ctx, w, h) => {
-    ctx.fillStyle = '#14532D';
+    ctx.fillStyle = '#234F39';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.lineWidth = 4;
@@ -437,7 +437,7 @@ export function createPirMotion3D(): SensorModuleHandle {
   group.add(dome);
 
   // Twin orange delay/sensitivity trimmers on side
-  const trimMat = new THREE.MeshStandardMaterial({ color: '#EA580C', roughness: 0.44 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#B56B3D', roughness: 0.78 });
   for (const dz of [-0.36, 0.32]) {
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.26), trimMat);
     t.position.set(0.95, 0.24, dz);
@@ -470,16 +470,16 @@ export interface GyroModuleHandle {
 export function createGyroMpu60503D(): GyroModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 384, (ctx, w, h) => {
-    ctx.fillStyle = '#1E3A8A';
+    ctx.fillStyle = '#223D5E';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = 4;
     ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#E2E8F0';
     ctx.font = 'bold 26px monospace';
     ctx.fillText('GY-521 MPU-6050', 22, 46);
     // X / Y axis arrows
-    ctx.strokeStyle = '#FACC15';
+    ctx.strokeStyle = '#C4A44A';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(90, 200);
@@ -487,18 +487,18 @@ export function createGyroMpu60503D(): GyroModuleHandle {
     ctx.moveTo(90, 200);
     ctx.lineTo(90, 115);
     ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = '#C4A44A';
     ctx.font = 'bold 24px monospace';
     ctx.fillText('X', 184, 208);
     ctx.fillText('Y', 82, 104);
-    ctx.fillStyle = '#E2E8F0';
+    ctx.fillStyle = '#CBD5E1';
     ctx.font = 'bold 18px monospace';
     ctx.fillText('VCC  GND  SCL  SDA', 110, h - 22);
   });
 
   const pcb = new THREE.Mesh(
     new THREE.BoxGeometry(1.75, 0.14, 1.35),
-    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.42, metalness: 0.14 }),
+    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.76, metalness: 0.04 }),
   );
   pcb.position.y = 0.07;
   pcb.castShadow = true;
@@ -567,7 +567,7 @@ export function createDht223D(): SensorModuleHandle {
     ctx.font = 'bold 28px monospace';
     ctx.fillText('AM2302', 58, 52);
     ctx.font = 'bold 20px monospace';
-    ctx.fillStyle = '#0284C7';
+    ctx.fillStyle = '#2A5E82';
     ctx.fillText('DHT22', 82, 82);
     // Ventilation louver grid
     ctx.fillStyle = '#1E293B';
@@ -578,8 +578,8 @@ export function createDht223D(): SensorModuleHandle {
     }
   });
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.42, metalness: 0.04 });
-  const frontMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.44, metalness: 0.04 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#D8DCE2', roughness: 0.78, metalness: 0.02 });
+  const frontMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.78, metalness: 0.02 });
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(1.18, 1.32, 0.56),
     [bodyMat, bodyMat, bodyMat, bodyMat, frontMat, bodyMat],
@@ -626,7 +626,7 @@ export function createDht223D(): SensorModuleHandle {
 export function createSoilMoisture3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#0F3D6E';
+    ctx.fillStyle = '#1E4366';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 24px monospace';
@@ -695,7 +695,7 @@ export function createSoilMoisture3D(): SensorModuleHandle {
 export function createSoundSensor3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#991B1B';
+    ctx.fillStyle = '#6E2A2D';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 26px monospace';
@@ -757,7 +757,7 @@ export function createSoundSensor3D(): SensorModuleHandle {
 export function createIrObstacle3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#0C4A6E';
+    ctx.fillStyle = '#1E4661';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 24px monospace';
@@ -829,12 +829,12 @@ export function createIrObstacle3D(): SensorModuleHandle {
 export function createRelay5v3D(): SensorModuleHandle {
   const group = new THREE.Group();
   const pcbTex = makeSilkscreenTexture(512, 320, (ctx, w, h) => {
-    ctx.fillStyle = '#0F4C81';
+    ctx.fillStyle = '#20496B';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.22)';
     ctx.lineWidth = 4;
     ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#F8FAFC';
+    ctx.fillStyle = '#E2E8F0';
     ctx.font = 'bold 24px monospace';
     ctx.fillText('5V RELAY', 24, 44);
     ctx.font = 'bold 20px monospace';
@@ -843,7 +843,7 @@ export function createRelay5v3D(): SensorModuleHandle {
 
   const pcb = new THREE.Mesh(
     new THREE.BoxGeometry(2.55, 0.16, 1.75),
-    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.45, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.76, metalness: 0.04 }),
   );
   pcb.position.y = 0.08;
   pcb.castShadow = true;
@@ -853,9 +853,9 @@ export function createRelay5v3D(): SensorModuleHandle {
 
   // Songle Blue Relay Cube with authentic spec sheet printed on top
   const songleTex = makeSilkscreenTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#0284C7';
+    ctx.fillStyle = '#2D6082';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#F8FAFC';
+    ctx.fillStyle = '#E2E8F0';
     ctx.font = 'bold 30px sans-serif';
     ctx.fillText('SONGLE', 24, 52);
     ctx.font = 'bold 20px monospace';
@@ -864,8 +864,8 @@ export function createRelay5v3D(): SensorModuleHandle {
     ctx.fillText('10A 250VAC', 24, 142);
     ctx.fillText('10A 30VDC', 24, 174);
   });
-  const relayBlue = new THREE.MeshStandardMaterial({ color: '#0284C7', roughness: 0.36, metalness: 0.08 });
-  const relayTop = new THREE.MeshStandardMaterial({ map: songleTex, roughness: 0.38 });
+  const relayBlue = new THREE.MeshStandardMaterial({ color: '#2D6082', roughness: 0.78, metalness: 0.02 });
+  const relayTop = new THREE.MeshStandardMaterial({ map: songleTex, roughness: 0.76, metalness: 0.02 });
   const cube = new THREE.Mesh(
     new THREE.BoxGeometry(1.15, 0.96, 0.96),
     [relayBlue, relayBlue, relayTop, relayBlue, relayBlue, relayBlue],
@@ -875,7 +875,7 @@ export function createRelay5v3D(): SensorModuleHandle {
   group.add(cube);
 
   // Green 3-pin screw terminal block (NO, COM, NC) on left edge
-  const termMat = new THREE.MeshStandardMaterial({ color: '#15803D', roughness: 0.48 });
+  const termMat = new THREE.MeshStandardMaterial({ color: '#2E6648', roughness: 0.78, metalness: 0.02 });
   const termBlock = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 1.18), termMat);
   termBlock.position.set(-0.92, 0.44, -0.05);
   termBlock.castShadow = true;
@@ -1103,7 +1103,7 @@ export function createStepperMotor3D(): StepperMotorHandle {
   group.add(ear);
 
   // Blue plastic rear wire connector housing
-  const blueMat = new THREE.MeshStandardMaterial({ color: '#1D4ED8', roughness: 0.4 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: '#2B567D', roughness: 0.78, metalness: 0.02 });
   const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.56, 0.46), blueMat);
   shroud.position.set(0, 0.34, 0.76);
   shroud.castShadow = true;
@@ -1177,7 +1177,7 @@ export function createJoystick3D(): JoystickHandle {
 
   const pcb = new THREE.Mesh(
     new THREE.BoxGeometry(2.1, 0.15, 2.2),
-    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.48, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ map: pcbTex, roughness: 0.76, metalness: 0.04 }),
   );
   pcb.position.y = 0.075;
   pcb.castShadow = true;
@@ -1194,7 +1194,7 @@ export function createJoystick3D(): JoystickHandle {
   gimbalBox.castShadow = true;
   group.add(gimbalBox);
 
-  const potGreen = new THREE.MeshStandardMaterial({ color: '#15803D', roughness: 0.46 });
+  const potGreen = new THREE.MeshStandardMaterial({ color: '#2E6648', roughness: 0.78, metalness: 0.02 });
   const potX = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 0.62), potGreen);
   potX.position.set(0.62, 0.42, -0.1);
   group.add(potX);

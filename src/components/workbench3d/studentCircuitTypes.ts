@@ -165,13 +165,13 @@ export interface WireColorSwatch {
 }
 
 export const WIRE_COLOR_SWATCHES: WireColorSwatch[] = [
-  { name: 'Red (+V)', hex: '#DC2626' },
-  { name: 'Black (GND)', hex: '#1E293B' },
-  { name: 'Amber', hex: '#F59E0B' },
-  { name: 'Green', hex: '#16A34A' },
-  { name: 'Blue', hex: '#2563EB' },
-  { name: 'Purple', hex: '#9333EA' },
-  { name: 'White', hex: '#E2E8F0' },
+  { name: 'Red (+V)', hex: '#A33838' },
+  { name: 'Black (GND)', hex: '#232A34' },
+  { name: 'Amber', hex: '#C48A2D' },
+  { name: 'Green', hex: '#2E7D50' },
+  { name: 'Blue', hex: '#33659E' },
+  { name: 'Purple', hex: '#6E499E' },
+  { name: 'White', hex: '#D0D8E2' },
 ];
 
 export interface CircuitDiagnostic {

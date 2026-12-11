@@ -778,13 +778,11 @@ export function createPotentiometer3D(params: {
   });
 
   const baseMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x0284c7,
-      roughness: 0.38,
-      metalness: 0.06,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.2,
-      envMapIntensity: 0.45,
+    new THREE.MeshStandardMaterial({
+      color: 0x2a5a7d,
+      roughness: 0.78,
+      metalness: 0.04,
+      envMapIntensity: 0.3,
     }),
   );
   const baseBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.74, 0.26, 0.74)), baseMat);
@@ -1136,12 +1134,10 @@ export function createUltrasonic3D(params: {
   group.add(targetGroup);
 
   const blockMat = track(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xf97316,
+    new THREE.MeshStandardMaterial({
+      color: 0xb87046,
       emissive: 0x000000,
-      roughness: 0.34,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.2,
+      roughness: 0.82,
     }),
   );
   const targetBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.88, 1.35, 0.44)), blockMat);

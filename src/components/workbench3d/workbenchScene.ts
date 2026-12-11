@@ -75,20 +75,20 @@ function createBlueprintDeskTexture(maxAnisotropy: number): THREE.CanvasTexture 
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#111A22';
+  ctx.fillStyle = '#384754';
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  // Subtle dark-slate workbench matte grain
+  // Subtle matte workbench grain
   for (let i = 0; i < 6500; i++) {
     const x = (i * 211) % SIZE;
     const y = (i * 389) % SIZE;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.012)' : 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.012)' : 'rgba(0,0,0,0.05)';
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Minor grid lines
   const step = SIZE / 16;
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.065)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 16; i++) {
     const p = i * step;
@@ -104,7 +104,7 @@ function createBlueprintDeskTexture(maxAnisotropy: number): THREE.CanvasTexture 
   }
 
   // Major blueprint accents
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
   ctx.lineWidth = 1.4;
   for (let i = 0; i <= 16; i += 4) {
     const p = i * step;
@@ -143,11 +143,11 @@ function createEsdMatTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  // Matte deep petrol-slate silicone base
+  // Calm matte cool-slate silicone base (matches earlier soft matte lab desk)
   const grad = ctx.createRadialGradient(W * 0.5, H * 0.45, 120, W * 0.5, H * 0.5, W * 0.65);
-  grad.addColorStop(0, '#1A2D39');
-  grad.addColorStop(0.65, '#152530');
-  grad.addColorStop(1, '#101D26');
+  grad.addColorStop(0, '#465867');
+  grad.addColorStop(0.65, '#3E4F5E');
+  grad.addColorStop(1, '#354452');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
@@ -155,12 +155,12 @@ function createEsdMatTexture(maxAnisotropy: number): THREE.CanvasTexture {
   for (let i = 0; i < 14000; i++) {
     const x = (i * 313) % W;
     const y = (i * 541) % H;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.014)' : 'rgba(0,0,0,0.045)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.014)' : 'rgba(0,0,0,0.035)';
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Outer recessed perimeter border line
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
   ctx.lineWidth = 3;
   ctx.strokeRect(36, 36, W - 72, H - 72);
 
@@ -171,7 +171,7 @@ function createEsdMatTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const gy1 = H - 118;
   const cell = 64;
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.08)';
   ctx.lineWidth = 1;
   for (let x = gx0; x <= gx1; x += cell) {
     ctx.beginPath();
@@ -187,7 +187,7 @@ function createEsdMatTexture(maxAnisotropy: number): THREE.CanvasTexture {
   }
 
   // Major 4-cell blueprint crosshairs
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
   ctx.lineWidth = 1.6;
   for (let x = gx0; x <= gx1; x += cell * 4) {
     for (let y = gy0; y <= gy1; y += cell * 4) {
@@ -280,8 +280,9 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   });
   const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Soft ACES Filmic rolloff keeps colors calm and matte without neon oversaturation
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 0.9;
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, height);
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -292,10 +293,10 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#111A22');
-  scene.fog = new THREE.Fog('#111A22', 44, 110);
+  scene.background = new THREE.Color('#384754');
+  scene.fog = new THREE.Fog('#384754', 52, 130);
 
-  // High-Craft Studio Softbox PMREM Environment via Three.js RoomEnvironment
+  // Subtle Studio Softbox PMREM Environment (low intensity so plastics stay matte, not glossy)
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   pmremGenerator.compileEquirectangularShader();
   const roomEnv = new RoomEnvironment();
@@ -304,7 +305,7 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   pmremGenerator.dispose();
 
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.48;
+  scene.environmentIntensity = 0.14;
 
   const disposables: { dispose: () => void }[] = [envRT];
   const track = <T extends { dispose: () => void }>(res: T): T => {
@@ -352,19 +353,19 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
     composer.addPass(new RenderPass(scene, camera));
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width * dpr, height * dpr),
-      0.24, // subtle optical glow on lit LEDs only
-      0.22, // tight radius — zero haze washout
-      1.88, // high threshold so shiny metal cans, white silkscreen & floors NEVER bloom
+      0.16, // gentle optical glow on lit LEDs only
+      0.2,  // tight radius — zero haze washout
+      2.15, // high threshold so shiny metal, white silkscreen & floors never bloom
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
   }
 
-  // Balanced Hardware Studio 3-Point Lighting Rig (Warm Key + Cool Fill + Crisp Rim)
-  const hemiLight = new THREE.HemisphereLight(0xcfe2ff, 0x0b131b, 0.34);
+  // Soft Even Matte Studio Lighting Rig (High Hemisphere Fill + Gentle Key -> zero glossy glare)
+  const hemiLight = new THREE.HemisphereLight(0xf1f5f9, 0x475569, 1.12);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.52);
+  const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.86);
   keyLight.position.set(8.4, 15.0, 8.6);
   keyLight.castShadow = !isSoftwareGl;
   keyLight.shadow.mapSize.width = 2048;
@@ -377,31 +378,31 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   keyLight.shadow.camera.bottom = -15;
   keyLight.shadow.bias = -0.00028;
   keyLight.shadow.normalBias = 0.018;
-  keyLight.shadow.radius = 1.8;
+  keyLight.shadow.radius = 2.4;
   scene.add(keyLight);
 
-  // Soft cool-white overhead fill so dark boards (ESP32, Pi SoC, switches) reveal sharp bevels
-  const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.36);
+  // Soft neutral overhead fill so colors stay calm, matte, and readable
+  const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.48);
   fillLight.position.set(-6.0, 12.0, 8.0);
   scene.add(fillLight);
 
-  // Crisp studio rim backlight for beveled PCBs, brushed metal shields, USB shells & pins
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+  // Gentle rim backlight for silhouettes without shiny highlights
+  const rimLight = new THREE.DirectionalLight(0xcbd5e1, 0.22);
   rimLight.position.set(-9.5, 6.2, -9.2);
   scene.add(rimLight);
 
   const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
-  // Outer Dark Slate-Navy Blueprint Desk
+  // Outer Matte Slate Blueprint Desk
   const deskTex = track(createBlueprintDeskTexture(maxAnisotropy));
   const deskGeo = track(new THREE.PlaneGeometry(76, 68));
   deskGeo.rotateX(-Math.PI / 2);
   const deskMat = track(
     new THREE.MeshStandardMaterial({
       map: deskTex,
-      roughness: 0.94,
-      metalness: 0.04,
-      envMapIntensity: 0.22,
+      roughness: 0.96,
+      metalness: 0.02,
+      envMapIntensity: 0.1,
     }),
   );
   const deskMesh = new THREE.Mesh(deskGeo, deskMat);
@@ -409,7 +410,7 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   deskMesh.receiveShadow = true;
   scene.add(deskMesh);
 
-  // Physical ESD Anti-Static Silicone Workbench Mat (wide enough for 60-col breadboards + bench instruments)
+  // Physical ESD Anti-Static Silicone Workbench Mat (matte anti-glare silicone)
   const matW = 36.5;
   const matD = 18.6;
   const matCenterX = 2.6;
@@ -418,9 +419,9 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   const matTopMat = track(
     new THREE.MeshStandardMaterial({
       map: matTex,
-      roughness: 0.86,
-      metalness: 0.03,
-      envMapIntensity: 0.28,
+      roughness: 0.94,
+      metalness: 0.01,
+      envMapIntensity: 0.1,
     }),
   );
   const matSideMat = track(
@@ -596,6 +597,44 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
       }
     },
     renderFrame: () => {
+      // Ensure every non-metallic opaque material across all boards, parts, wires, and robot chassis
+      // stays genuinely matte and non-glossy (runs once per material via WeakSet).
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m || m.userData.__matteNormalized) continue;
+          m.userData.__matteNormalized = true;
+          if (m instanceof THREE.MeshPhysicalMaterial) {
+            const isGlassOrLens = m.transparent && m.opacity < 0.88;
+            if (!isGlassOrLens && m.metalness < 0.45) {
+              m.clearcoat = 0;
+              m.clearcoatRoughness = 1;
+              m.roughness = Math.max(m.roughness, 0.74);
+              m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.14);
+              m.needsUpdate = true;
+            } else if (m.metalness >= 0.45) {
+              m.roughness = Math.max(m.roughness, 0.34);
+              m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.55);
+              m.needsUpdate = true;
+            }
+          } else if (m instanceof THREE.MeshStandardMaterial) {
+            const isGlassOrLens = m.transparent && m.opacity < 0.88;
+            if (!isGlassOrLens && m.metalness < 0.45) {
+              m.roughness = Math.max(m.roughness, 0.72);
+              m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.14);
+              m.needsUpdate = true;
+            } else if (m.metalness >= 0.45) {
+              m.roughness = Math.max(m.roughness, 0.34);
+              m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.55);
+              m.needsUpdate = true;
+            }
+          }
+        }
+      });
+
       if (composer) {
         composer.render();
       } else {
