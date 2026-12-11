@@ -107,7 +107,7 @@ export function LabGuideHud({
 
       {/* Top-Left Collapsible Lab Guide (Guided Challenges vs. Free Sandbox) */}
       <div
-        className={`pointer-events-auto absolute top-[48px] lg:top-[50px] left-2.5 lg:left-3 rounded-[8px] bg-[#0F172A] border border-[#243447] shadow-md overflow-hidden lg:z-10 lg:w-[308px] lg:max-w-[calc(100vw-240px)] ${
+        className={`pointer-events-auto absolute top-[142px] lg:top-[58px] left-2.5 lg:left-3 rounded-[8px] bg-[#0F172A] border border-[#243447] shadow-md overflow-y-auto max-h-[calc(100%-220px)] lg:z-10 lg:w-[308px] lg:max-w-[calc(100vw-240px)] ${
           open ? 'z-30 w-[calc(100vw-20px)] sm:w-[320px]' : 'z-10 w-auto'
         }`}
       >

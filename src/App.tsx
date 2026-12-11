@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Blockly from 'blockly';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { type User } from 'firebase/auth';
 import {
   Bluetooth,
   BluetoothConnected,
@@ -56,9 +56,15 @@ import {
 } from './classroom/classroomService';
 import type { ActivityEvent, StudentProfile } from './classroom/classroomTypes';
 import { AiCodingBuddy } from './components/AiCodingBuddy';
-import { AuthErrorModal } from './components/AuthErrorModal';
 import { BlocklyEditor } from './components/BlocklyEditor';
-import { ClassroomAuthPortal } from './components/classroom/ClassroomAuthPortal';
+import {
+  AuthErrorModal,
+  ClassroomAuthPortal,
+  ENABLE_AUTH,
+  MOCK_GUEST_STUDENT_PROFILE,
+  MOCK_GUEST_USER,
+  subscribeToAuthState,
+} from './modules/auth';
 import { TeacherDashboard } from './components/classroom/TeacherDashboard';
 import { CodePreviewPanel } from './components/CodePreviewPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -608,7 +614,19 @@ function TinkerBlocksStudio() {
   // Auth listener: resolves Teacher vs Student role and routes signed-in sessions safely
   useEffect(() => {
     let active = true;
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+    if (!ENABLE_AUTH) {
+      setUser(MOCK_GUEST_USER);
+      setAuthReady(true);
+      setIsTeacher(false);
+      setStudentProfile(MOCK_GUEST_STUDENT_PROFILE);
+      isGuestSessionRef.current = true;
+      setView((prev) => (prev === 'landing' || prev === 'auth' ? 'dashboard' : prev));
+      return () => {
+        active = false;
+      };
+    }
+
+    const unsub = subscribeToAuthState(ENABLE_AUTH, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
 
@@ -673,7 +691,7 @@ function TinkerBlocksStudio() {
 
   // Live subscription to Student Profile & Activity when signed in as a student
   useEffect(() => {
-    if (!authReady || !user || isTeacher || view === 'auth') return;
+    if (!ENABLE_AUTH || !authReady || !user || isTeacher || view === 'auth') return;
     const unsubProfile = subscribeStudentProfile(user.uid, (profile) => {
       setStudentProfile(profile);
     });
@@ -681,7 +699,7 @@ function TinkerBlocksStudio() {
   }, [authReady, user, isTeacher, view]);
 
   useEffect(() => {
-    if (!authReady || !user || isTeacher || view !== 'dashboard') return;
+    if (!ENABLE_AUTH || !authReady || !user || isTeacher || view !== 'dashboard') return;
     void fetchStudentActivity(user.uid, 40)
       .then((events) => setStudentActivity(events))
       .catch(() => undefined);
@@ -700,7 +718,7 @@ function TinkerBlocksStudio() {
   }, [user, studentProfile, cloudLoading, isTeacher, cloudProjects.length, cloudCircuits.length]);
 
   useEffect(() => {
-    if (!authReady || !user || view === 'auth') {
+    if (!ENABLE_AUTH || !authReady || !user || view === 'auth') {
       setCloudProjects([]);
       setCloudCircuits([]);
       setCloudLoading(false);
@@ -737,6 +755,10 @@ function TinkerBlocksStudio() {
   }, [authReady, user, view, showAuthDbError]);
 
   const handleOpenClassroomPortal = (tab: 'student' | 'teacher' = 'student') => {
+    if (!ENABLE_AUTH) {
+      setView('dashboard');
+      return;
+    }
     setAuthPortalTab(tab);
     setView('auth');
   };
@@ -1350,7 +1372,7 @@ function TinkerBlocksStudio() {
   const boardProfile = BOARD_PROFILES[selectedBoard];
 
   // VIEW 0: Classroom Login & Self-Registration Portal (Student Code + PIN / Teacher Google)
-  if (view === 'auth') {
+  if (ENABLE_AUTH && view === 'auth') {
     return (
       <ClassroomAuthPortal
         initialRoleTab={authPortalTab}

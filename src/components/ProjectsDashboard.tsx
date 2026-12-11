@@ -292,7 +292,7 @@ export function ProjectsDashboard({
                 </div>
                 <div className="text-[11px] font-mono text-[#64748B] leading-tight">
                   {studentProfile
-                    ? `${studentProfile.className} ${studentProfile.section} · Roll ${studentProfile.rollNumber} · ID ${studentProfile.studentLoginId}`
+                    ? `${studentProfile.className || 'Sandbox'} ${studentProfile.section || 'Local'} · Roll ${studentProfile.rollNumber || '00'} · ID ${studentProfile.studentLoginId || 'GUEST'}`
                     : user.email || 'Private Cloud Space'}
                 </div>
               </div>
@@ -321,13 +321,13 @@ export function ProjectsDashboard({
               {studentProfile ? (
                 <>
                   <span>
-                    Class {studentProfile.className} · Section {studentProfile.section}
+                    Class {studentProfile.className || 'Sandbox'} · Section {studentProfile.section || 'Local'}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">Roll {studentProfile.rollNumber}</span>
+                  <span className="font-mono tabular-nums">Roll {studentProfile.rollNumber || '00'}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono text-[#005A64] font-semibold">
-                    Login ID: {studentProfile.studentLoginId}
+                    Login ID: {studentProfile.studentLoginId || 'GUEST'}
                   </span>
                   <button
                     type="button"

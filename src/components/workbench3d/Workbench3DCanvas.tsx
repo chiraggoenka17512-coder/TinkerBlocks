@@ -3901,15 +3901,15 @@ export function Workbench3DCanvas({
                 { x: BB_POS.x + 5.2, y: 0, z: -4.2 },
               ]
             : [
+                { x: BB_POS.x - 3.0, y: 0, z: -4.4 },
+                { x: BB_POS.x + 1.2, y: 0, z: -4.4 },
+                { x: BB_POS.x + 4.6, y: 0, z: -4.4 },
+                { x: BB_POS.x - 2.0, y: 0, z: 4.4 },
+                { x: BB_POS.x + 2.4, y: 0, z: 4.4 },
                 { x: getBbRightX(cols) + 2.6, y: 0, z: -1.4 },
                 { x: getBbRightX(cols) + 2.6, y: 0, z: 2.2 },
                 { x: getBbRightX(cols) + 5.4, y: 0, z: -1.4 },
                 { x: getBbRightX(cols) + 5.4, y: 0, z: 2.2 },
-                { x: BB_POS.x - 3.0, y: 0, z: -4.7 },
-                { x: BB_POS.x + 1.2, y: 0, z: -4.7 },
-                { x: BB_POS.x + 5.0, y: 0, z: -4.7 },
-                { x: BB_POS.x - 2.0, y: 0, z: 4.8 },
-                { x: BB_POS.x + 2.4, y: 0, z: 4.8 },
               ];
 
       const chosen =
@@ -4285,7 +4285,7 @@ export function Workbench3DCanvas({
             ? 'Click to connect wire'
             : buildTool === 'wire'
               ? 'Click to start wire'
-              : 'Click to wire'
+              : null
           : null;
 
       if (sid.startsWith('uno:')) {

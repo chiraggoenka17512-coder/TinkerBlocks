@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { ENABLE_AUTH } from './modules/auth/config';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -360,6 +361,10 @@ export function subscribeCloudProjects(
   onProjects: (projects: SavedProject[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!ENABLE_AUTH || !auth.currentUser) {
+    onProjects([]);
+    return () => {};
+  }
   const path = `users/${uid}/projects`;
   const projectsQuery = query(collection(db, 'users', uid, 'projects'));
 
@@ -500,6 +505,10 @@ export function subscribeCloudCircuits(
   onCircuits: (circuits: SavedCircuit[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!ENABLE_AUTH || !auth.currentUser) {
+    onCircuits([]);
+    return () => {};
+  }
   const path = `users/${uid}/circuits`;
   const circuitsQuery = query(collection(db, 'users', uid, 'circuits'));
 

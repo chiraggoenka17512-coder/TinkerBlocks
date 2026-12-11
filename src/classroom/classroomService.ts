@@ -25,6 +25,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { ENABLE_AUTH } from '../modules/auth/config';
 import type { BoardId, SavedProject } from '../arduino/types';
 import type {
   SavedCircuit,
@@ -876,6 +877,10 @@ export async function signInStudentWithCodeAndPin(
 // ============================================================================
 
 export async function getStudentProfile(uid: string): Promise<StudentProfile | null> {
+  if (!ENABLE_AUTH) {
+    onProfile(null);
+    return () => {};
+  }
   const path = `students/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'students', uid));
@@ -891,6 +896,10 @@ export function subscribeStudentProfile(
   onProfile: (profile: StudentProfile | null) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!ENABLE_AUTH) {
+    onProfile(null);
+    return () => {};
+  }
   const path = `students/${uid}`;
   return onSnapshot(
     doc(db, 'students', uid),
@@ -920,6 +929,10 @@ export async function updateStudentProgress(
     incrementSimulationRuns?: boolean;
   },
 ): Promise<void> {
+  if (!ENABLE_AUTH) {
+    onProfile(null);
+    return () => {};
+  }
   const path = `students/${uid}`;
   const updates: Record<string, unknown> = {
     lastActiveAt: serverTimestamp(),

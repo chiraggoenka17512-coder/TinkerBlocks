@@ -394,7 +394,7 @@ export function ScopeHud({
     <>
       {/* Unified Top Floating Stack: Toolbar + Contextual Sub-Banners (zero overlap on any viewport) */}
       <div className="pointer-events-none absolute top-2 left-2 right-2 lg:top-3 lg:left-3 lg:right-3 z-20 flex flex-col gap-1.5">
-        <div className="pointer-events-auto lg:pointer-events-none flex flex-nowrap overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible items-center justify-start lg:justify-between gap-2 pb-1 lg:pb-0">
+        <div className="pointer-events-auto lg:pointer-events-none flex flex-wrap overflow-visible items-center justify-between gap-1.5 sm:gap-2 pb-1 lg:pb-0">
           {/* Left Cluster: Back / Mode Switch / Board Switcher */}
           <div className="pointer-events-auto flex flex-nowrap lg:flex-wrap items-center gap-1.5 shrink-0">
           {!standaloneBuildMode && (
@@ -977,7 +977,7 @@ export function ScopeHud({
         )}
 
         {/* Right Cluster: Pin # Labels / X-Ray Flow / 2D Schematic / Open in Blocks Coder / Play / Stop / Reset / Cam */}
-        <div className="pointer-events-auto flex items-center gap-1 p-1 h-8 rounded-[8px] bg-[#0B1218] border border-white/12 shadow-[0_6px_20px_rgba(2,6,23,0.45)]">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 p-1 min-h-8 rounded-[8px] bg-[#0B1218] border border-white/12 shadow-[0_6px_20px_rgba(2,6,23,0.45)]">
           {onTogglePinLabels && (
             <button
               type="button"

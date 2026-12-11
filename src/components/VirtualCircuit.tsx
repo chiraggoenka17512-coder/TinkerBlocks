@@ -267,6 +267,8 @@ export function VirtualCircuit({
   }, [forceBuildModeNonce]);
 
   const [buildTool, setBuildTool] = useState<BuildTool>('wire');
+  const buildToolRef = useRef(buildTool);
+  buildToolRef.current = buildTool;
   const [wireColor, setWireColor] = useState<string>(WIRE_COLOR_SWATCHES[0].hex);
   const [pendingWireStartSocketId, setPendingWireStartSocketId] = useState<string | null>(null);
   const pendingWireStartSocketIdRef = useRef<string | null>(pendingWireStartSocketId);
@@ -1406,10 +1408,26 @@ export function VirtualCircuit({
   }, [ast, presetBotAst, isRunning, restartNonce, resetPins, emitSerial, standaloneBuildMode]);
 
   // Build & Robotics Mode: Point-to-Point Jumper Wire Creation
+  const isSocketOccupied = useCallback((socketId: string) => {
+    const wireUsed = studentWiresRef.current.some(
+      (w) => w.fromSocketId === socketId || w.toSocketId === socketId,
+    );
+    if (wireUsed) return true;
+    return customPartsRef.current.some((p) => p.socketIds.includes(socketId));
+  }, []);
+
   const handleSocketClick = useCallback(
     (socketId: string) => {
       if (workbenchModeRef.current === 'autowire') return;
       const startId = pendingWireStartSocketIdRef.current;
+      if (buildToolRef.current !== 'wire' && !startId) return;
+
+      if (isSocketOccupied(socketId)) {
+        emitSerial('ERR', `Socket ${formatSocketShortLabel(socketId)} is already occupied.`);
+        if (startId) setPendingWireStartSocketId(null);
+        return;
+      }
+
       if (!startId) {
         setPendingWireStartSocketId(socketId);
         return;
