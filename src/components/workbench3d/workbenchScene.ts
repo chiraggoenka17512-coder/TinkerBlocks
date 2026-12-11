@@ -293,8 +293,22 @@ export function createWorkbenchScene(container: HTMLElement): WorkbenchSceneHand
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#384754');
-  scene.fog = new THREE.Fog('#384754', 52, 130);
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = 2;
+  bgCanvas.height = 256;
+  const bgCtx = bgCanvas.getContext('2d');
+  if (bgCtx) {
+    const grad = bgCtx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#1D272E');
+    grad.addColorStop(0.55, '#28363F');
+    grad.addColorStop(1, '#30404A');
+    bgCtx.fillStyle = grad;
+    bgCtx.fillRect(0, 0, 2, 256);
+  }
+  const bgTex = new THREE.CanvasTexture(bgCanvas);
+  bgTex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = bgTex;
+  scene.fog = new THREE.Fog('#28363F', 52, 130);
 
   // Subtle Studio Softbox PMREM Environment (low intensity so plastics stay matte, not glossy)
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
