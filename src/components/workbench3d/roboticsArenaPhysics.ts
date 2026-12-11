@@ -185,7 +185,7 @@ export async function createRoboticsArena3D(
 
   const floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0));
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid(ARENA_HALF, 0.5, ARENA_HALF).setFriction(1.25),
+    RAPIER.ColliderDesc.cuboid(ARENA_HALF, 0.5, ARENA_HALF).setFriction(2.0),
     floorBody,
   );
 
@@ -264,12 +264,12 @@ export async function createRoboticsArena3D(
         CHASSIS_WHEEL_RADIUS,
         CHASSIS_START_POS.z + CHASSIS_AXLE_Z,
       )
-      .setAngularDamping(0.3),
+      .setAngularDamping(0.05),
   );
   const leftWheelCollider = world.createCollider(
     RAPIER.ColliderDesc.cylinder(CHASSIS_WHEEL_HALF_WIDTH, CHASSIS_WHEEL_RADIUS)
       .setRotation({ x: 0, y: 0, z: Math.sin(Math.PI / 4), w: Math.cos(Math.PI / 4) })
-      .setFriction(1.6)
+      .setFriction(3.2)
       .setDensity(1.5),
     leftWheelBody,
   );
@@ -281,12 +281,12 @@ export async function createRoboticsArena3D(
         CHASSIS_WHEEL_RADIUS,
         CHASSIS_START_POS.z + CHASSIS_AXLE_Z,
       )
-      .setAngularDamping(0.3),
+      .setAngularDamping(0.05),
   );
   const rightWheelCollider = world.createCollider(
     RAPIER.ColliderDesc.cylinder(CHASSIS_WHEEL_HALF_WIDTH, CHASSIS_WHEEL_RADIUS)
       .setRotation({ x: 0, y: 0, z: Math.sin(Math.PI / 4), w: Math.cos(Math.PI / 4) })
-      .setFriction(1.6)
+      .setFriction(3.2)
       .setDensity(1.5),
     rightWheelBody,
   );
@@ -601,8 +601,8 @@ export async function createRoboticsArena3D(
       const leftRadSec = driveMode ? -(leftMotorRpm / 60) * Math.PI * 2 * 0.72 : 0;
       const rightRadSec = driveMode ? -(rightMotorRpm / 60) * Math.PI * 2 * 0.72 : 0;
 
-      leftJoint.configureMotorVelocity(leftRadSec, driveMode ? 12.5 : 22.0);
-      rightJoint.configureMotorVelocity(rightRadSec, driveMode ? 12.5 : 22.0);
+      leftJoint.configureMotorVelocity(leftRadSec, driveMode ? 24.0 : 32.0);
+      rightJoint.configureMotorVelocity(rightRadSec, driveMode ? 24.0 : 32.0);
 
       if (driveMode) {
         chassisBody.wakeUp();
